@@ -680,3 +680,22 @@ each relevant commit before relying on its status. The GitHub private plan's
 branch-protection restriction remains; a passing status alone cannot prohibit
 a maintainer merge. Fork check/status delivery remains separately tracked and
 must be tested on a real public fork before enabling required checks.
+
+## Data-flow regression and proof workbench (scanner policy 0.4.0)
+
+The Python baseline follows bounded local assignments and function-return
+summaries. The JS/TS and Go baseline follows lexical SQL construction and
+Node shell-import aliases; it does not treat arbitrary object or regex
+methods named exec as shell calls. Independent Semgrep taint rules cover
+SQL, filesystem paths and shell sinks for common HTTP-input patterns in
+Python, JS/TS and Go. Safe parameter binding is checked by focusing the
+query argument, not the bound values. These are deliberately scoped checks,
+not a full interprocedural or cross-file analysis. The integrated gate must
+continue to fail closed on missing scanner evidence.
+
+The proof workbench displays detection, patch, independent scan, original
+and candidate test results, and exact-digest human approval from the
+recorded assessment and remediation proposal. Draft publication does not
+prove merge or vulnerability resolution; the final link stays unverified.
+The original assessment and verdict never change when a fix is proposed.
+Reassess old commit heads under the new scanner policy.

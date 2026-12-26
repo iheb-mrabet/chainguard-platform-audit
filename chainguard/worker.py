@@ -48,7 +48,7 @@ def scan_source(blob: bytes, environment: str, profile: str, *, resolve_python: 
             evidence += run_all(root)
             required += EXTERNAL_SCANNERS
         decision = asdict(evaluate(environment, evidence, required))
-        decision["policy_version"] = "0.3.0"
+        decision["policy_version"] = "0.4.0"
         decision["findings"] = [asdict(f) for report in evidence for f in report.findings]
         decision["finding_count"] = len(decision["findings"])
         decision["scans"] = [
@@ -93,7 +93,7 @@ def scan_source(blob: bytes, environment: str, profile: str, *, resolve_python: 
 
 def failure(reason: str) -> dict:
     return {"outcome": "DENY", "reasons": [reason], "findings": [], "finding_count": 0,
-            "scans": [], "coverage": {}, "release_authorized": False, "policy_version": "0.3.0"}
+            "scans": [], "coverage": {}, "release_authorized": False, "policy_version": "0.4.0"}
 
 
 def deliver(event: dict, result: dict) -> str:

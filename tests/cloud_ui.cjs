@@ -28,7 +28,7 @@ let consent=true;
 global.window={confirm:()=>consent};
 global.location={assign:()=>{}};
 const repo={id:"7",full_name:"owner/project",accessible:true,private:true,default_branch:"main"};
-const scan={id:"scan-one",full_name:repo.full_name,commit_sha:"a".repeat(40),branch_ref:"refs/heads/main",status:"completed",outcome:"DENY",delivery_state:"sent",result:{policy_version:"0.3.0",outcome:"DENY",signed_evidence:{},reasons:["test policy"],scans:["baseline-code","baseline-secrets","baseline-config","gitleaks","semgrep","trivy"].map(scanner=>({scanner,status:"complete",findings:scanner==="semgrep"?1:0})),findings:[{scanner:"semgrep",severity:"HIGH",rule:"unsafe-call",file:"src/quantity.py",line:11}]}};
+const scan={id:"scan-one",full_name:repo.full_name,commit_sha:"a".repeat(40),branch_ref:"refs/heads/main",status:"completed",outcome:"DENY",delivery_state:"sent",result:{policy_version:"0.4.0",outcome:"DENY",signed_evidence:{},reasons:["test policy"],scans:["baseline-code","baseline-secrets","baseline-config","gitleaks","semgrep","trivy"].map(scanner=>({scanner,status:"complete",findings:scanner==="semgrep"?1:0})),findings:[{scanner:"semgrep",severity:"HIGH",rule:"unsafe-call",file:"src/quantity.py",line:11}]}};
 const proposal={id:"proposal-one",finding_index:0,status:"review",proposal_sha256:"b".repeat(64),proposal:{payload:{file:"src/quantity.py",rationale:"Use integer parsing",verification:"Check valid inputs",validation_contract:"functional-v2",scanner_validation_passed:true,runtime_validation:{language:"python",syntax:"passed",baseline_tests:"passed",candidate_tests:"passed",tests_executed:true},validation_passed:true,diff:"- old\n+ new"}}};
 let repairs=[],connected=true,authorized=true,scheduledStatus="completed",freshScan=null,resolutionScan=null;
 let nextPoll=null;
@@ -74,7 +74,7 @@ global.fetch=async (url,{method,body:payload})=>{
   else if(url==="/api/scans/scan-resolution/remediations")body={enabled:true,provider:"groq",proposals:[]};
   else if(url==="/api/scans/scan-one/remediations")body={enabled:true,provider:"groq",publish_enabled:true,proposals:repairs};
   else if(url.startsWith("/api/scans/scan-one/remediations?")){assert.equal(method,"POST");repairs=[proposal];body={};}
-  else if(url.startsWith("/api/scans/scan-one/remediations/proposal-one/publish?")){assert.equal(method,"POST");repairs=[{...proposal,status:"published",pr_url:"https://github.com/owner/project/pull/1"}];body={};}
+  else if(url.startsWith("/api/scans/scan-one/remediations/proposal-one/publish?")){assert.equal(method,"POST");repairs=[{...proposal,status:"published",approved_sha256:proposal.proposal_sha256,pr_url:"https://github.com/owner/project/pull/1"}];body={};}
   else throw Error("Unexpected request "+url);
   return {status,ok:status===200,json:async()=>body};
 };
@@ -85,6 +85,7 @@ require(path.join(root,"cloud.js"));
   assert.equal(nodes["metric-allow"].textContent,1);
   assert.equal(nodes["metric-deny"].textContent,1);
   assert.equal(nodes["metric-repos"].textContent,1);
+  find("next-action","Open assessment");
   assert.equal(document.documentElement.attributes["data-theme"],"light");
   await nodes["theme-toggle"].click();
   assert.equal(document.documentElement.attributes["data-theme"],"dark");
@@ -112,6 +113,8 @@ require(path.join(root,"cloud.js"));
   find("scans","No assessments match your filters.");
   nodes["scan-search"].value="project";nodes["scan-search"].handlers.input();
   await find("scans","Details").click();
+  find("scan-detail","Review blocking finding");
+  assert.equal(nodes["scan-detail"].walk().filter(n=>n.className==="proof-step proof-done").length,1);
   scan.result.scans.find(stage=>stage.scanner==="trivy").status="error";
   await find("scan-detail","Refresh details").click();
   find("scan-detail","Assessment evidence incomplete");
@@ -136,9 +139,19 @@ require(path.join(root,"cloud.js"));
   assert.ok(!requests.some(([method])=>method==="POST"));
   consent=true;await find("scan-detail","Propose AI fix").click();
   assert.ok(requests.some(([method,url])=>method==="POST"&&url.includes("consent=true")));
+  assert.equal(nodes["scan-detail"].walk().filter(n=>n.className==="proof-step proof-done").length,4);
+  // A scanner-only preview never gets a completed tests or approval link.
+  const untested={...proposal,status:"blocked",proposal:{payload:{...proposal.proposal.payload,validation_passed:false,runtime_validation:{syntax:"passed",baseline_tests:"not_run",candidate_tests:"not_run",tests_executed:false}}}};
+  repairs=[untested];await find("scan-detail","Refresh details").click();
+  assert.equal(nodes["scan-detail"].walk().filter(n=>n.className==="proof-step proof-done").length,3);
+  assert.ok(!nodes["scan-detail"].walk().some(n=>n.textContent==="Approve draft pull request"));
+  repairs=[proposal];await find("scan-detail","Refresh details").click();
   await find("scan-detail","Approve draft pull request").click();
   assert.ok(requests.some(([method,url])=>method==="POST"&&url.includes("proposal_sha256="+proposal.proposal_sha256)&&url.includes("approve=true")));
   assert.equal(find("scan-detail","Review draft on GitHub").href,repairs[0].pr_url);
+  assert.equal(nodes["scan-detail"].walk().filter(n=>n.className==="proof-step proof-done").length,5);
+  find("scan-detail","Draft PR created · merge unverified");
+  assert.ok(nodes["scan-detail"].walk().some(n=>n.className==="proof-step proof-waiting"&&n.walk().some(x=>x.textContent==="Merged")));
   await nav[1].click();assert.equal(nodes["scan-detail"].hidden,true);
   scheduledStatus="running";await find("connected","Scan").click();
   assert.ok(requests.some(([method,url])=>method==="POST"&&url.endsWith("/7/scan")));

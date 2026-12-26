@@ -48,7 +48,7 @@ def verified_source(job,public):
         or payload.get('source_sha256')!=job['source_sha256']
         or payload.get('assessment')!={k:v for k,v in result.items() if k!='signed_evidence'}):
         raise RepairError('Source assessment binding failed')
-    if payload['assessment'].get('policy_version')!='0.3.0':
+    if payload['assessment'].get('policy_version')!='0.4.0':
         raise RepairError('Historical scanner policy; perform a fresh assessment before AI remediation')
     if payload['assessment'].get('repository_policy',{'profile':'standard','revision':1})!=policy_snapshot(job):
         raise RepairError('Source policy snapshot differs')

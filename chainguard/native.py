@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .detect import SOURCE_LANGUAGES,SAST_RULES,ASSET_LANGUAGES
 from .python_sast import checks
+from .polyglot_sast import checks as polyglot_checks
 from .model import Finding, ScanEvidence, ScanStatus, Severity
 
 SCANNERS = ("baseline-code", "baseline-secrets", "baseline-config")
@@ -20,8 +21,8 @@ SECRET_RULES = [
     ("hardcoded-credential", re.compile(r"""(?im)\b(?:api[_-]?key|password|secret[_-]?key|access[_-]?token)\s*[:=]\s*['"]([A-Za-z0-9!@#$%^&*_.-]{12,})['"]""")),
 ]
 CODE_RULES = {
-    ".js": [("dynamic-eval", r"\beval\s*\("), ("shell-exec", r"\b(?:child_process|childProcess)\s*\.\s*(?:exec|execSync)\s*\(")],
-    ".ts": [("dynamic-eval", r"\beval\s*\("), ("shell-exec", r"\b(?:child_process|childProcess)\s*\.\s*(?:exec|execSync)\s*\(")],
+    ".js": [("dynamic-eval", r"\beval\s*\(")],
+    ".ts": [("dynamic-eval", r"\beval\s*\(")],
     ".c": [("unsafe-buffer-call", r"\b(?:gets|strcpy|strcat|sprintf)\s*\(")],
     ".cpp": [("unsafe-buffer-call", r"\b(?:gets|strcpy|strcat|sprintf)\s*\(")],
     ".go": [("shell-exec", r"""\bexec\s*\.\s*Command(?:Context)?\s*\([^\n]*?["'](?:sh|bash|cmd(?:\.exe)?)["']\s*,"""),
@@ -103,10 +104,14 @@ def scan(root: Path, files: tuple[Path, ...]) -> NativeResult:
                     ("dom-xss", r"\bdocument\.write\s*\(\s*(?![\s'\"`])"),
                     ("dom-xss", r"\.innerHTML\s*=(?!=)\s*`[^`]*\$\{"),
                     ("dom-xss", r"\.innerHTML\s*=(?!=)\s*['\"][^'\"]*['\"]\s*\+"),
-                    ("shell-exec", r"""\b(?:import|(?:const|let|var))\s*\{[^}]*\b(?:exec|execSync)\b[^}]*\}\s*(?:from\s*['"](?:node:)?child_process['"]|=\s*require\s*\(['"](?:node:)?child_process['"]\))"""),
-                    ("shell-exec", r"""\brequire\s*\(['"](?:node:)?child_process['"]\)\s*\.\s*(?:exec|execSync)\s*\("""),
 
                 ]
+            if canonical in {".js", ".ts", ".go"}:
+                try:
+                    for rule, line in polyglot_checks(text, "go" if canonical == ".go" else "js"):
+                        add("baseline-code", rule, Severity.HIGH, "code", rel, line)
+                except (ValueError, RecursionError):
+                    errors.add("baseline-code")
             for rule, pattern in rules:
                 for match in re.finditer(pattern, text):
                     if len(buckets["baseline-code"]) >= 1000:

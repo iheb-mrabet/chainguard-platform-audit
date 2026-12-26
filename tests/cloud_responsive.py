@@ -37,7 +37,7 @@ FINDINGS = [
 DETAIL = {
     **SCANS[0], "source_sha256": "a" * 64, "retry_available": True, "assessment_attempt": 1,
     "check_delivery_state": "disabled", "trigger_type": "manual",
-    "result": {"policy_version":"0.3.0","outcome": "DENY", "signed_evidence": {}, "reasons": ["production high severity: " + FINDINGS[0]["rule"]],
+    "result": {"policy_version":"0.4.0","outcome": "DENY", "signed_evidence": {}, "reasons": ["production high severity: " + FINDINGS[0]["rule"]],
                "technologies": ["python"], "coverage": {"files": 100, "code_files": 80, "binary_files": 2,
                  "language_inventory": [{"language":"python","files":80,"sast_rules":"configured rules"}]},
                "scans": [{"scanner": s, "status": "complete", "findings": 1 if s == "semgrep" else 0}
@@ -142,6 +142,7 @@ def run():
         expect(page.locator(".evidence-grid .evidence-cell")).to_have_count(38)
         expect(page.locator(".evidence-grid .coverage-complete")).to_have_count(12)
         expect(page.locator(".evidence-grid .coverage-incomplete")).to_have_count(4)
+        expect(page.locator("#next-action")).to_be_visible()
         expect(page.locator(".sequence-item")).to_have_count(20)
         expect(page.locator(".sequence-deny")).to_have_count(10)
         page.locator('[data-metric="deny"]').click()
@@ -228,6 +229,8 @@ def run():
         page.locator("#scan-prev").click()
         page.locator("#scans").get_by_role("button", name="Details for "+LONG_NAME+" at "+SCANS[0]["commit_sha"][:12], exact=True).click()
         expect(page.locator("#scan-detail")).to_contain_text("AI remediation")
+        expect(page.locator(".proof-chain .proof-step")).to_have_count(6)
+        expect(page.locator(".proof-chain .proof-done")).to_have_count(4)
         page.locator(".report-nav").get_by_role("button",name="Findings",exact=True).click()
         expect(page.locator("#scan-detail h3").filter(has_text="Findings")).to_be_visible()
         page.get_by_label("Search findings",exact=True).fill("unmatched")

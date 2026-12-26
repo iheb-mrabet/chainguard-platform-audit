@@ -8,7 +8,7 @@ ChainGuard uses exact-commit source assessments. The CI gate accepts the latest 
 configured ChainGuard GitHub App. Missing, pending past the deadline, rejected, or untrusted assessments
 prevent the source-candidate packaging job. This is not an artifact or production deployment authorization.
 The GitHub private-repository plan currently prevents enforcement of the configured main branch protection;
-CI cannot prevent a maintainer from merging directly on an unenforced branch. Repository access remains private.
+CI cannot prevent a maintainer from merging directly on an unenforced branch. Repository access remains private. ChainGuard reports a verdict; it does not assert that a repository ruleset is enabled. On eligible plans, require the App-owned status and restrict bypass permissions, then independently test a denied pull request. Never treat a published draft as a merged or resolved change.
 
 App authentication and assessment signing keys stay on the operator's machine. Rotate exposed credentials,
 revoke stale installations, preserve signed evidence, and re-assess changed source or scanner configurations.

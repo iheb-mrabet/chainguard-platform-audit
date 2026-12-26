@@ -70,3 +70,228 @@ rules:
       - pattern: exec.Command("bash", "-c", ...)
       - pattern: exec.CommandContext($CTX, "sh", "-c", ...)
       - pattern: exec.CommandContext($CTX, "bash", "-c", ...)
+
+  - id: cg-python-sql-taint
+    languages: [python]
+    message: Untrusted input reaches a SQL query. Bind input as parameters.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "request.args"
+      - pattern: "flask.request.args"
+      - pattern: "request.args.get(...)"
+      - pattern: "flask.request.args.get(...)"
+      - pattern: "request.args[$KEY]"
+      - pattern: "flask.request.args[$KEY]"
+      - pattern: "request.form"
+      - pattern: "flask.request.form"
+      - pattern: "request.values"
+      - pattern: "flask.request.values"
+      - pattern: "request.query_params"
+      - pattern: "request.path_params"
+      - pattern: "input(...)"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "$DB.execute($VALUE, ...)"
+              - pattern: "$DB.executemany($VALUE, ...)"
+              - pattern: "$DB.executescript($VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-python-path-taint
+    languages: [python]
+    message: Untrusted input reaches a filesystem path. Validate and confine it.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "request.args"
+      - pattern: "flask.request.args"
+      - pattern: "request.args.get(...)"
+      - pattern: "flask.request.args.get(...)"
+      - pattern: "request.args[$KEY]"
+      - pattern: "flask.request.args[$KEY]"
+      - pattern: "request.form"
+      - pattern: "flask.request.form"
+      - pattern: "request.values"
+      - pattern: "flask.request.values"
+      - pattern: "request.query_params"
+      - pattern: "request.path_params"
+      - pattern: "input(...)"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "open($VALUE, ...)"
+              - pattern: "pathlib.Path($VALUE, ...)"
+              - pattern: "Path($VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-python-command-taint
+    languages: [python]
+    message: Untrusted input reaches shell command execution.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "request.args"
+      - pattern: "flask.request.args"
+      - pattern: "request.args.get(...)"
+      - pattern: "flask.request.args.get(...)"
+      - pattern: "request.args[$KEY]"
+      - pattern: "flask.request.args[$KEY]"
+      - pattern: "request.form"
+      - pattern: "flask.request.form"
+      - pattern: "request.values"
+      - pattern: "flask.request.values"
+      - pattern: "request.query_params"
+      - pattern: "request.path_params"
+      - pattern: "input(...)"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "os.system($VALUE)"
+              - pattern: "subprocess.run($VALUE, ..., shell=True, ...)"
+              - pattern: "subprocess.Popen($VALUE, ..., shell=True, ...)"
+              - pattern: "subprocess.call($VALUE, ..., shell=True, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-javascript-sql-taint
+    languages: [javascript, typescript]
+    message: Untrusted input reaches a SQL query. Bind input as parameters.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.query.$KEY"
+      - pattern: "$REQ.query[$KEY]"
+      - pattern: "$REQ.body.$KEY"
+      - pattern: "$REQ.body[$KEY]"
+      - pattern: "$REQ.params.$KEY"
+      - pattern: "$REQ.params[$KEY]"
+      - pattern: "process.argv[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "$DB.query($VALUE, ...)"
+              - pattern: "$DB.execute($VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-javascript-path-taint
+    languages: [javascript, typescript]
+    message: Untrusted input reaches a filesystem path. Validate and confine it.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.query.$KEY"
+      - pattern: "$REQ.query[$KEY]"
+      - pattern: "$REQ.body.$KEY"
+      - pattern: "$REQ.body[$KEY]"
+      - pattern: "$REQ.params.$KEY"
+      - pattern: "$REQ.params[$KEY]"
+      - pattern: "process.argv[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "fs.readFile($VALUE, ...)"
+              - pattern: "fs.readFileSync($VALUE, ...)"
+              - pattern: "fs.writeFile($VALUE, ...)"
+              - pattern: "fs.writeFileSync($VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-javascript-command-taint
+    languages: [javascript, typescript]
+    message: Untrusted input reaches Node shell execution.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.query.$KEY"
+      - pattern: "$REQ.query[$KEY]"
+      - pattern: "$REQ.body.$KEY"
+      - pattern: "$REQ.body[$KEY]"
+      - pattern: "$REQ.params.$KEY"
+      - pattern: "$REQ.params[$KEY]"
+      - pattern: "process.argv[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "child_process.exec($VALUE, ...)"
+              - pattern: "child_process.execSync($VALUE, ...)"
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: |
+              const $MODULE = require("child_process");
+              ...
+          - pattern: $MODULE.exec($VALUE, ...)
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: |
+              const $MODULE = require("child_process");
+              ...
+          - pattern: $MODULE.execSync($VALUE, ...)
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: |
+              const $MODULE = require("node:child_process");
+              ...
+          - pattern: $MODULE.exec($VALUE, ...)
+          - focus-metavariable: $VALUE
+      - patterns:
+          - pattern-inside: |
+              const $MODULE = require("node:child_process");
+              ...
+          - pattern: $MODULE.execSync($VALUE, ...)
+          - focus-metavariable: $VALUE
+
+  - id: cg-go-sql-taint
+    languages: [go]
+    message: Untrusted input reaches a SQL query. Bind input as parameters.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.URL.Query().Get(...)"
+      - pattern: "$REQ.FormValue(...)"
+      - pattern: "$REQ.PostFormValue(...)"
+      - pattern: "os.Args[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "$DB.Query($VALUE, ...)"
+              - pattern: "$DB.QueryRow($VALUE, ...)"
+              - pattern: "$DB.Exec($VALUE, ...)"
+              - pattern: "$DB.QueryContext($CTX, $VALUE, ...)"
+              - pattern: "$DB.QueryRowContext($CTX, $VALUE, ...)"
+              - pattern: "$DB.ExecContext($CTX, $VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-go-path-taint
+    languages: [go]
+    message: Untrusted input reaches a filesystem path. Validate and confine it.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.URL.Query().Get(...)"
+      - pattern: "$REQ.FormValue(...)"
+      - pattern: "$REQ.PostFormValue(...)"
+      - pattern: "os.Args[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "os.Open($VALUE)"
+              - pattern: "os.ReadFile($VALUE)"
+              - pattern: "os.OpenFile($VALUE, ...)"
+          - focus-metavariable: $VALUE
+
+  - id: cg-go-command-taint
+    languages: [go]
+    message: Untrusted input reaches a shell command.
+    severity: ERROR
+    mode: taint
+    pattern-sources:
+      - pattern: "$REQ.URL.Query().Get(...)"
+      - pattern: "$REQ.FormValue(...)"
+      - pattern: "$REQ.PostFormValue(...)"
+      - pattern: "os.Args[$INDEX]"
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "exec.Command(\"sh\", \"-c\", $VALUE, ...)"
+              - pattern: "exec.Command(\"bash\", \"-c\", $VALUE, ...)"
+              - pattern: "exec.CommandContext($CTX, \"sh\", \"-c\", $VALUE, ...)"
+          - focus-metavariable: $VALUE
