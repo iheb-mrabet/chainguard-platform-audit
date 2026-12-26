@@ -1,6 +1,35 @@
+# ChainGuard.
+
+**A security gate that proves the repair — not just the finding.**
+
+GitHub-native source assessments, policy enforcement, AI-assisted remediation and signed evidence.
+
+[![ChainGuard acceptance evidence replay — blocked, repaired, approved, passed](docs/evidence/gate-proof-replay.gif)](docs/evidence/gate-proof-replay.mp4)
+
+*14-second evidence replay assembled from genuine GitHub screenshots; not a continuous screen recording.*
+
+## The chain of proof
+
+**Vulnerable PR → Merge blocked → AI fix → Human approval → Check passes**
+
+| Before · merge blocked | After · required check passed |
+| :--- | :--- |
+| [![GitHub required ChainGuard check failed; merge disabled](docs/evidence/gate-blocked.jpg)](docs/evidence/gate-blocked.jpg) | [![GitHub required ChainGuard check succeeded; merge enabled](docs/evidence/gate-passed.jpg)](docs/evidence/gate-passed.jpg) |
+| [Vulnerable commit `b25c8ac`](https://github.com/iheb-mrabet/chainguard-gate-acceptance/commit/b25c8acad9c3056752dd9494acd29ef67449ad6f) | [Reassessed commit `feb592f`](https://github.com/iheb-mrabet/chainguard-gate-acceptance/commit/feb592f8b6641110250f589f3c43dbc2d1b37bfe) |
+
+**Live acceptance · 27 December 2026 · public synthetic repository**
+
+The exact same [pull request #1](https://github.com/iheb-mrabet/chainguard-gate-acceptance/pull/1) went from a required check failure and disabled merge button to a successful required check and enabled merge button. ChainGuard's [repair PR #2](https://github.com/iheb-mrabet/chainguard-gate-acceptance/pull/2) replaced unsafe dynamic evaluation with explicit integer conversion; following the operator's approval, it was merged into the original feature branch, not main. The new head was assessed by ChainGuard and GitHub received the successful status. The repair restored the original safe content, so PR #1 has no net file changes; it remains open and unmerged, and the protected main branch was not changed.
+
+[View the full acceptance evidence](docs/public-gate-acceptance.md) · [Watch the MP4 evidence replay](docs/evidence/gate-proof-replay.mp4) · [Review the exact repair](https://github.com/iheb-mrabet/chainguard-gate-acceptance/pull/2/files) · [Inspect the active ruleset](https://github.com/iheb-mrabet/chainguard-gate-acceptance/settings/rules/30583995)
+
+> This demonstrates source-gate enforcement on the public acceptance fixture, not comprehensive vulnerability detection or deployment authorization.
+
+---
+
 > **Public audit snapshot.** Application code, architecture, migrations, tests and a non-executable CI workflow reference are provided for review. See [audit scope](AUDIT-SNAPSHOT.md). Production identities and registry names are replaced by placeholders.
 
-# ChainGuard · v0.7.0
+## Project overview · v0.7.0
 
 Independent university project for software supply-chain security. Not affiliated with any commercial supply-chain security vendor.
 
