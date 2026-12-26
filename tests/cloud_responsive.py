@@ -90,7 +90,7 @@ def verify_layout(page, label):
         const issues = [];
         if (document.documentElement.scrollWidth > viewport + 2)
           issues.push('document horizontal overflow: ' + document.documentElement.scrollWidth + ' > ' + viewport);
-        const selectors = '.panel, .entry, .entry-label, .actions, .button, .quiet, input:not([type=checkbox]), select, .repo-tools, .filters, .repository-name, .sidebar nav button, .detail-head, .detail-branch, .decision-metrics, .finding-header, .proof-evidence, .proof-link, .meta, .meta dd, .repair pre';
+        const selectors = '.panel, .entry, .entry-label, .actions, .button, .quiet, input:not([type=checkbox]), select, .repo-tools, .filters, .repository-name, .sidebar nav button, .detail-head, .detail-branch, .repository-title, .decision-metrics, .finding-header, .proof-evidence, .proof-link, .meta, .meta dd, .repair pre';
         for (const node of document.querySelectorAll(selectors)) {
           if (!node.getClientRects().length) continue;
           const box = node.getBoundingClientRect();
@@ -234,6 +234,9 @@ def run():
         page.locator(".report-nav").get_by_role("button",name="Findings",exact=True).click()
         expect(page.locator("#scan-detail h3").filter(has_text="Findings")).to_be_visible()
         assert page.locator(".detail-branch").get_attribute("title") == LONG_BRANCH.removeprefix("refs/heads/")
+        expect(page.locator("#scan-detail .repository-title")).to_have_attribute("title",LONG_NAME)
+        assert page.locator("#scan-detail .repository-title").evaluate("(e) => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight)*2 + 1")
+        assert abs(page.locator("#sidebar").bounding_box()["width"] - page.evaluate("document.documentElement.clientWidth")) < 2
         assert page.locator(".detail-branch").evaluate("(e) => e.scrollWidth > e.clientWidth")
         assert page.locator("#scan-detail > .detail-block > h3").all_text_contents()[:3] == ["Policy decision", "Findings (1)", "AI remediation"]
         assert not page.locator(".finding-filter").evaluate("(e) => e.open")
@@ -253,6 +256,7 @@ def run():
         for width in WIDTHS:
             page.set_viewport_size({"width": width, "height": 900})
             verify_layout(page, f"assessment details at {width}px")
+            assert page.locator("#scan-detail .repository-title").evaluate("(e) => e.getBoundingClientRect().height <= parseFloat(getComputedStyle(e).lineHeight)*2 + 1"), f"repository heading at {width}px"
         # At a truly wide workspace, the open assessment has an adjacent history.
         page.set_viewport_size({"width": 1920, "height": 900})
         history = page.locator("#assessment-history").bounding_box()
@@ -263,6 +267,7 @@ def run():
         history = page.locator("#assessment-history").bounding_box()
         detail = page.locator("#scan-detail").bounding_box()
         assert detail["y"] >= history["y"] + history["height"], "narrow stacked assessment layout"
+        assert page.locator("#scan-detail .repository-title").evaluate("(e) => e.scrollHeight > e.clientHeight")
         page.locator("#scan-detail").get_by_role("button", name="Close", exact=True).click()
         expect(page.locator("#scan-detail")).to_be_hidden()
         navigate(page, "Activity")

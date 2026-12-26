@@ -307,10 +307,15 @@ production tenant sandbox.
 Draft publishing remains disabled unless the operator sets `CG_CLOUD_AI_PUBLISH=1`
 and a GitHub App administrator grants Contents (read/write) and Pull requests
 (read/write). A separate user approval is bound to the signed proposal digest.
-The worker verifies the exact source archive, proposed bytes, current default branch,
+The worker verifies the exact source archive, proposed bytes, current target branch,
 one-file change and commit ancestry using a repository-scoped short-lived token.
-It opens a draft only, never pushes to the default branch, merges or authorizes releases.
-A changed default branch or archive fails closed. Ambiguous writes are not retried:
+A default-branch assessment targets that branch; an open, non-draft same-repository
+PR assessment targets its own head branch, not the default branch. The worker
+revalidates the original PR identity, branch and exact commit before writing and
+before draft creation. Existing internal-PR assessments from before this binding
+change must be reassessed; external fork remediation remains disabled.
+It opens a draft only, never pushes to the assessed branch, merges or authorizes releases.
+A changed PR, branch or archive fails closed. Ambiguous writes are not retried:
 inspect the `chainguard/remediation/<id>` branch and GitHub before manual recovery.
 GitHub Actions triggered by installation tokens depend on repository configuration;
 human reviewers must confirm CI results. Publication authorization and provider live

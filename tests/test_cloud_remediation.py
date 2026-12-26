@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from chainguard.evidence import generate,sign,verify,canonical
 from chainguard.cloud.worker import binding
-from chainguard.cloud.repair import (PROPOSAL_SCHEMA,ALL_SCANNERS,RepairError,sha,select,apply,validate_candidate,verify_target)
+from chainguard.cloud.repair import (PROPOSAL_SCHEMA,ALL_SCANNERS,RepairError,sha,select,apply,validate_candidate,verify_target,verified_source)
 from chainguard.cloud.repair_model import suggest,suggest_local,suggest_groq,operator_config
 from chainguard.cloud.remediator import process_one,publish
 from chainguard.cloud.installation import InstallationClient
@@ -66,6 +66,17 @@ class RepairTests(unittest.TestCase):
         self.github=Mock();self.github.archive.return_value=self.blob
         self.provider=Mock(return_value=RESPONSE)
         self.scanner=Mock(return_value=assessment([]))
+
+    def test_internal_pull_request_is_bound_to_signed_source_evidence(self):
+        job={**self.job,'branch_ref':'refs/heads/feature','pull_request_number':9}
+        with self.assertRaises(RepairError):verified_source(job,self.public)
+        result=assessment([FINDING])
+        envelope=sign({**binding(job),'source_sha256':job['source_sha256'],'assessment':result,
+            'outcome':result['outcome'],'release_authorized':False,'result_sha256':sha(canonical(result))},self.private)
+        job['result']={**result,'signed_evidence':envelope}
+        verified_source(job,self.public)
+        for changes in ({'branch_ref':'refs/heads/other'},{'pull_request_number':10}):
+            with self.assertRaises(RepairError):verified_source({**job,**changes},self.public)
 
     def test_patch_bound_to_source_and_proposal_signature(self):
         target=select(self.blob,self.job,0,self.public)
@@ -314,7 +325,7 @@ class RepairTests(unittest.TestCase):
         key.chmod(0o600)
         branch='chainguard/remediation/'+str(self.task['id']);base='a'*40;commit='b'*40
         candidate=b'def parse(text):\n    return int(text)\n'
-        writes=[]
+        writes=[]; pr_reads=[]; expected_target=['main']; pr_state=['open']; pr_head=[base]; pr_repo=[8]; pr_draft=[False]; late_change=[False]
         def item(raw):
             return {'type':'file','encoding':'base64','sha':hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw,usedforsecurity=False).hexdigest(),
                     'content':base64.b64encode(raw).decode()}
@@ -325,7 +336,12 @@ class RepairTests(unittest.TestCase):
                 return httpx.Response(201,json={'token':'fixture_'+('x'*24)})
             path=path.removeprefix('/repos/owner/repo')
             if req.method=='GET':
-                values={'':{'id':8,'default_branch':'main'},'/commits/main':{'sha':base},
+                if path=='/pulls/9':
+                    pr_reads.append(path)
+                    return httpx.Response(200,json={'number':9,'state':pr_state[0],'draft':pr_draft[0],
+                        'base':{'repo':{'id':8}},'head':{'repo':{'id':pr_repo[0]},'ref':expected_target[0],
+                        'sha':('c'*40 if late_change[0] and len(pr_reads)>1 else pr_head[0])}})
+                values={'':{'id':8,'default_branch':'main'},'/commits/'+expected_target[0]:{'sha':base},
                     '/git/commits/'+commit:{'parents':[{'sha':base}]},'/compare/'+base+'...'+commit:{'total_commits':1,'files':[{'filename':'app.py','status':'modified'}]},
                     '/git/ref/heads/'+branch:{'object':{'sha':commit}}}
                 return httpx.Response(200,json=item(SOURCE if req.url.params.get('ref')==base else candidate) if path=='/contents/app.py' else values[path])
@@ -334,14 +350,41 @@ class RepairTests(unittest.TestCase):
             if path=='/contents/app.py':
                 self.assertEqual(body['branch'],branch);self.assertEqual(base64.b64decode(body['content']),candidate)
                 return httpx.Response(200,json={'commit':{'sha':commit}})
-            self.assertEqual(path,'/pulls');self.assertTrue(body['draft']);self.assertEqual(body['base'],'main')
-            return httpx.Response(201,json={'number':12,'draft':True,'head':{'sha':commit},'base':{'sha':base},'html_url':'https://github.com/owner/repo/pull/12'})
+            self.assertEqual(path,'/pulls');self.assertTrue(body['draft']);self.assertEqual(body['base'],expected_target[0])
+            return httpx.Response(201,json={'number':12,'draft':True,'head':{'sha':commit,'ref':branch,'repo':{'id':8}},'base':{'sha':base,'ref':expected_target[0],'repo':{'id':8}},'html_url':'https://github.com/owner/repo/pull/12'})
         client=InstallationClient('12345',key,httpx.MockTransport(handler))
         self.assertEqual(client.publish_draft(self.job,self.task['id'],'app.py',SOURCE,candidate,lambda:True),'https://github.com/owner/repo/pull/12')
         self.assertEqual(writes,['/git/refs','/contents/app.py','/pulls'])
         writes.clear()
         with self.assertRaises(ProviderUnavailable):client.publish_draft(self.job,self.task['id'],'app.py',SOURCE,candidate,lambda:False)
         self.assertEqual(writes,[])
+        # Internal PRs target the exact assessed feature branch, never main.
+        expected_target[0]='feature/quantity'
+        pr_job={**self.job,'branch_ref':'refs/heads/'+expected_target[0],'pull_request_number':9}
+        self.assertEqual(binding(pr_job)['pull_request'],9)
+        self.assertEqual(binding(pr_job)['pull_request_ref'],pr_job['branch_ref'])
+        self.assertEqual(client.publish_draft(pr_job,self.task['id'],'app.py',SOURCE,candidate,lambda:True),'https://github.com/owner/repo/pull/12')
+        self.assertEqual(writes,['/git/refs','/contents/app.py','/pulls'])
+        self.assertEqual(len(pr_reads),2)
+        for setting,bad,good in ((pr_state,'closed','open'),(pr_head,'c'*40,base),(pr_repo,99,8),(pr_draft,True,False)):
+            writes.clear();pr_reads.clear();setting[0]=bad
+            with self.assertRaises(ProviderUnavailable):
+                client.publish_draft(pr_job,self.task['id'],'app.py',SOURCE,candidate,lambda:True)
+            self.assertEqual(writes,[])
+            setting[0]=good
+        # A concurrent push during commit creation may leave the isolated repair
+        # branch, but must never create a draft against stale evidence.
+        writes.clear();pr_reads.clear();late_change[0]=True
+        with self.assertRaises(ProviderUnavailable):
+            client.publish_draft(pr_job,self.task['id'],'app.py',SOURCE,candidate,lambda:True)
+        self.assertEqual(writes,['/git/refs','/contents/app.py'])
+        late_change[0]=False
+        writes.clear()
+        for unsafe in ({**pr_job,'branch_ref':'refs/pull/9/head'},
+                       {**pr_job,'pull_request_number':None}):
+            with self.assertRaises(ProviderUnavailable):
+                client.publish_draft(unsafe,self.task['id'],'app.py',SOURCE,candidate,lambda:True)
+            self.assertEqual(writes,[])
 
     def test_http_consent_and_approval(self):
         cfg=config();store=Mock();provider=Mock()

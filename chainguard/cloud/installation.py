@@ -214,13 +214,39 @@ class InstallationClient:
                 if response.status_code!=status:raise ProviderUnavailable('GitHub draft operation failed')
                 return response.json()
             repo=call('GET','',200)
+            rid=job['github_repository_id']
             default=repo.get('default_branch')
-            if not isinstance(default,str) or not default or len(default)>250:
-                raise ProviderUnavailable('Default branch unavailable')
+            if repo.get('id')!=rid or not isinstance(default,str) or not default or len(default)>250:
+                raise ProviderUnavailable('Default branch or repository identity unavailable')
+            assessment_ref=job.get('branch_ref','')
+            number=job.get('pull_request_number')
+            if not isinstance(assessment_ref,str) or not assessment_ref.startswith('refs/heads/'):
+                raise ProviderUnavailable('Only same-repository branch heads may receive remediation')
+            target_branch=assessment_ref.removeprefix('refs/heads/')
+            if (not 1<=len(target_branch)<=250 or any(ord(c)<32 or ord(c)==127 for c in target_branch)
+                or target_branch.startswith('chainguard/remediation/')):
+                raise ProviderUnavailable('Unsupported remediation target branch')
+            if number is None and target_branch!=default:
+                raise ProviderUnavailable('Only a default branch or verified open pull request may receive remediation')
+            if number is not None and not numeric_id(number):
+                raise ProviderUnavailable('Invalid pull request identity')
+
             def current_head():
-                return call('GET','/commits/'+quote(default,safe=''),200).get('sha')
-            if job['branch_ref']!='refs/heads/'+default or current_head()!=base:
-                raise ProviderUnavailable('Default branch changed; assess the latest commit')
+                if number is not None:
+                    # Re-read the original PR by immutable repo/PR identity. Forks, drafts,
+                    # closed PRs, branch retargets and changed commit heads never qualify.
+                    from .pull_requests import target
+                    current=target(call('GET','/pulls/'+str(number),200),rid)
+                    if (not current or current['fork'] or current['draft'] or current['number']!=number
+                        or current['branch']!=assessment_ref or current['commit']!=base):
+                        raise ProviderUnavailable('Pull request changed; assess the latest head')
+                else:
+                    current_repo=call('GET','',200)
+                    if current_repo.get('id')!=rid or current_repo.get('default_branch')!=target_branch:
+                        raise ProviderUnavailable('Default branch changed; assess the latest commit')
+                return call('GET','/commits/'+quote(target_branch,safe=''),200).get('sha')
+            if current_head()!=base:
+                raise ProviderUnavailable('Target branch changed; assess the latest commit')
             path='/contents/'+quote(relative,safe='/')
             def check_file(ref,raw):
                 item=call('GET',path,200,params={'ref':ref})
@@ -252,10 +278,12 @@ class InstallationClient:
                 'body':'AI-proposed source patch, independently scanned and approved for draft review. '
                 'Application behavior and repository CI require human verification. No release authorization. '
                 'Source assessment: '+str(job['id'])+'; remediation: '+str(task_id),
-                'base':default,'head':branch,'draft':True})
+                'base':target_branch,'head':branch,'draft':True})
             number=pr.get('number')
             if (type(number) is not int or number<1 or pr.get('draft') is not True
-                or pr.get('head',{}).get('sha')!=commit or pr.get('base',{}).get('sha')!=base):
+                or pr.get('head',{}).get('sha')!=commit or pr.get('base',{}).get('sha')!=base
+                or pr.get('head',{}).get('ref')!=branch or pr.get('base',{}).get('ref')!=target_branch
+                or pr.get('head',{}).get('repo',{}).get('id')!=rid or pr.get('base',{}).get('repo',{}).get('id')!=rid):
                 raise ProviderUnavailable('Draft creation response could not be verified')
             expected='https://github.com/'+job['full_name']+'/pull/'+str(number)
             if pr.get('html_url')!=expected:raise ProviderUnavailable('Unexpected draft URL')

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f4f2ee">
+  <meta name="theme-color" content="#111c2c">
   <title>ChainGuard Cloud</title>
   <link rel="stylesheet" href="/assets/cloud.css">
   <script defer src="/assets/cloud.js"></script>
@@ -15,7 +15,6 @@
       <div class="sidebar-head"><div class="brand"><span class="mark" aria-hidden="true"><i></i></span><strong>ChainGuard<span class="brand-dot">.</span></strong></div><button id="nav-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="workspace-nav">Menu</button></div>
       <nav id="workspace-nav" aria-label="Workspace navigation">
         <p class="nav-label">Workspace</p>
-        <div class="workspace-picker"><label for="workspace-picker" class="sr-only">Switch workspace</label><select id="workspace-picker" aria-label="Switch workspace"><option value="">Personal workspace</option></select></div>
         <button data-view="overview" aria-current="page"><span class="nav-glyph" aria-hidden="true"></span>Overview</button>
         <button data-view="repositories"><span class="nav-glyph" aria-hidden="true"></span>Repositories</button>
         <button data-view="assessments"><span class="nav-glyph" aria-hidden="true"></span>Assessments</button>
@@ -24,7 +23,7 @@
         <button data-view="activity"><span class="nav-glyph" aria-hidden="true"></span>Activity</button>
         <button data-view="teams"><span class="nav-glyph" aria-hidden="true"></span>Teams &amp; access</button>
       </nav>
-      <div class="sidebar-bottom"><span class="workspace-dot"></span><div><span id="active-workspace-name">Personal workspace</span><small id="active-workspace-role">Owner</small></div></div>
+      <div class="sidebar-bottom"><div class="workspace-picker"><label for="workspace-picker" class="sr-only">Switch workspace</label><select id="workspace-picker" aria-label="Switch workspace"><option value="">Personal workspace</option></select></div><div class="workspace-indicator"><span class="workspace-dot"></span><div><span id="active-workspace-name">Personal workspace</span><small id="active-workspace-role">Owner</small></div></div></div>
     </aside>
     <div class="content">
       <header class="topbar">
@@ -48,19 +47,14 @@
             <div><h1 id="page-title">Security overview</h1><p id="page-description" class="muted">Track assessments and repository security decisions.</p></div>
             <div class="actions heading-actions"><span id="last-refresh" class="freshness" aria-live="polite"></span><button id="refresh" class="quiet">Refresh</button><button id="new-scan" class="button" data-jump="repositories" hidden>New assessment <span aria-hidden="true">+</span></button><a id="install" class="button" target="_blank" rel="noopener noreferrer" hidden>Install GitHub App</a></div>
           </div>
-          <div id="view-overview">
+          <div id="view-overview" class="operations-deck">
             <section id="next-action" class="next-action" hidden aria-live="polite"></section>
-            <div class="overview-grid">
-              <section class="panel coverage-panel">
-                <div class="section-title"><div><h2>Repository evidence</h2><p class="muted">Current policy · default branches</p></div><button class="quiet" data-jump="repositories">Repositories <span aria-hidden="true">↗</span></button></div>
-                <div id="coverage-overview" class="coverage-content" aria-live="polite"><p class="muted">Loading repository evidence…</p></div>
-                <p class="coverage-note">Complete evidence means required scanners finished. It is not a deployment approval.</p>
-              </section>
-              <section class="panel severity-panel">
-                <div class="section-title"><div><h2>Observed findings</h2><p class="muted">Latest default-branch evidence</p></div><button class="quiet" data-jump="vulnerabilities">Explore <span aria-hidden="true">↗</span></button></div>
-                <div id="posture-summary" aria-live="polite"></div>
-              </section>
-            </div>
+            <section class="panel worklist attention-panel"><div class="section-title"><div><h2>Needs attention</h2><p class="muted">Findings or incomplete evidence, ranked by severity</p></div><button class="quiet" data-jump="vulnerabilities">View all <span aria-hidden="true">↗</span></button></div><div id="posture-rank" class="entries"></div></section>
+            <section class="panel coverage-panel">
+              <div class="section-title"><div><h2>Repository evidence</h2><p class="muted">Current policy · default branches</p></div><button class="quiet" data-jump="repositories">Repositories <span aria-hidden="true">↗</span></button></div>
+              <div id="coverage-overview" class="coverage-content" aria-live="polite"><p class="muted">Loading repository evidence…</p></div>
+              <p class="coverage-note">Complete evidence means required scanners finished. It is not a deployment approval.</p>
+            </section>
             <section class="activity-ledger" aria-label="Assessment activity">
               <div class="ledger-heading"><div><h2>Assessment activity</h2><p class="muted">Most recent accessible assessments · up to 100</p></div><button class="quiet" data-jump="assessments">All assessments <span aria-hidden="true">↗</span></button></div>
               <div class="metrics" aria-label="Workspace metrics">
@@ -71,10 +65,11 @@
               </div>
               <div id="assessment-sequence" class="sequence" aria-label="Recent assessment sequence"></div>
             </section>
-            <div class="worklist-grid">
-              <section class="panel worklist"><div class="section-title"><div><h2>Needs attention</h2><p class="muted">Findings or incomplete evidence, ranked by severity</p></div><button class="quiet" data-jump="vulnerabilities">View all <span aria-hidden="true">↗</span></button></div><div id="posture-rank" class="entries"></div></section>
-              <section class="panel worklist"><div class="section-title"><div><h2>Recent assessments</h2><p class="muted">Latest five jobs</p></div><button class="quiet" data-jump="assessments">History <span aria-hidden="true">↗</span></button></div><div id="recent" class="entries"></div></section>
-            </div>
+            <section class="panel severity-panel">
+              <div class="section-title"><div><h2>Observed findings</h2><p class="muted">Latest default-branch evidence</p></div><button class="quiet" data-jump="vulnerabilities">Explore <span aria-hidden="true">↗</span></button></div>
+              <div id="posture-summary" aria-live="polite"></div>
+            </section>
+            <section class="panel worklist recent-panel"><div class="section-title"><div><h2>Recent assessments</h2><p class="muted">Latest five jobs</p></div><button class="quiet" data-jump="assessments">History <span aria-hidden="true">↗</span></button></div><div id="recent" class="entries"></div></section>
           </div>
           <div id="view-repositories" hidden>
             <details id="repository-onboarding" class="enrollment" hidden>

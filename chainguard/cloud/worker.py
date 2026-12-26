@@ -27,6 +27,8 @@ def binding(job):
         'enrollment_id':str(job['enrollment_id']),'commit':job['commit_sha']}
     if str(job.get('branch_ref','')).startswith('refs/pull/'):
         result.update(fork_pull_request=job.get('pull_request_number'),fork_ref=job['branch_ref'])
+    elif job.get('pull_request_number') is not None:
+        result.update(pull_request=job['pull_request_number'],pull_request_ref=job['branch_ref'])
     return result
 
 

@@ -9,7 +9,7 @@ const element=(tag,value,className)=>{
   return node;
 };
 const views={
-  overview:["Overview","Security overview","Track assessments and repository security decisions."],
+  overview:["Overview","Security operations","Repository evidence, security decisions and work that needs attention."],
   repositories:["Repositories","Repositories","Manage GitHub App access and source assessments."],
   assessments:["Assessments","Security assessments","Inspect commit-specific findings, evidence and remediation."],
   vulnerabilities:["Vulnerabilities","Vulnerability management","Track scanner findings and changes between default-branch assessments."],
@@ -298,7 +298,15 @@ function scanRow(s){
   const actions=element("div",undefined,"actions"),value=outcome(s),control=button("Details",()=>scanDetails(s.id,true));
   control.setAttribute("aria-label","Details for "+s.full_name+" at "+s.commit_sha.slice(0,12));
   actions.append(badge(value,tone(value)),control);
-  const row=entry(s.full_name,[s.commit_sha.slice(0,12),branch(s.branch_ref),s.pull_request_number?"PR #"+s.pull_request_number:"",date(s.created_at),s.assessment_attempt>1?"Attempt "+s.assessment_attempt:"",s.policy_current===false?"Historical policy":""].filter(Boolean).join(" · "),actions);
+  const row=element("div",undefined,"entry scan-row"),label=element("div",undefined,"entry-label"),name=element("span",s.full_name,"scan-repository");
+  name.title=s.full_name;
+  const branchName=branch(s.branch_ref),branchLabel=element("span",branchName||"Unknown branch","scan-branch");
+  branchLabel.title=branchName;
+  const metadata=element("div",undefined,"scan-row-meta");
+  metadata.append(element("span",s.commit_sha.slice(0,12),"scan-commit"),branchLabel);
+  if(s.pull_request_number)metadata.append(element("span","PR #"+s.pull_request_number,"scan-pr"));
+  label.append(name,metadata,element("small",[date(s.created_at),s.assessment_attempt>1?"Attempt "+s.assessment_attempt:"",s.policy_current===false?"Historical policy":""].filter(Boolean).join(" · ")));
+  row.append(label,actions);
   if(s.id===selectedScan){row.className+=" is-selected";control.setAttribute("aria-current","true");}
   return row;
 }
@@ -507,7 +515,10 @@ async function scanDetails(id,focus=false,automatic=false){
     branchLabel.title=branchName;branchLabel.setAttribute("aria-label","Branch: "+branchName);
     const branchMeta=element("div",undefined,"detail-meta");
     branchMeta.append(branchLabel,element("time",date(scan.completed_at||scan.created_at),"detail-date"));
-    title.append(element("h2",scan.full_name),branchMeta);
+    const repositoryTitle=element("h2",scan.full_name,"repository-title");
+    repositoryTitle.title=scan.full_name;
+    repositoryTitle.setAttribute("aria-label",scan.full_name);
+    title.append(repositoryTitle,branchMeta);
     const verdict=outcome(scan);
     actions.append(badge(verdict,tone(verdict)),button("Refresh details",()=>scanDetails(id)),button("Close",closeAssessment));
     if(scan.retry_available)actions.append(button("Retry incomplete scan",async()=>{
@@ -676,7 +687,7 @@ async function scanDetails(id,focus=false,automatic=false){
       }
       if(repair.status==="review"&&repairs.publish_enabled&&runtimeVerified&&scan.result.policy_version==="0.4.0"){
         section.append(button("Approve draft pull request",async()=>{
-          if(window.confirm("Approve this exact patch for a GitHub draft PR? It will create a branch, not merge or deploy.")){
+          if(window.confirm("Approve this exact patch for a GitHub draft PR targeting the assessed branch? It will create a separate branch, not merge or deploy.")){
             await request(base+"/"+encodeURIComponent(repair.id)+"/publish?proposal_sha256="+encodeURIComponent(repair.proposal_sha256)+"&approve=true","POST");if(current())await scanDetails(id);
           }
         },true));
@@ -805,8 +816,8 @@ function renderPosture(){
   if(priority){
     const copy=element("div",undefined,"next-action-copy");
     const high=(priority.severity_counts?.CRITICAL||0)+(priority.severity_counts?.HIGH||0)+(priority.severity_counts?.UNKNOWN||0);
-    copy.append(element("span","Next action","decision-kicker"),element("h2",priority.status==="incomplete"?"Restore missing evidence":"Review "+(high?high+" high-priority observation"+(high===1?"":"s"):"reported findings")),
-      element("p",priority.full_name,"muted"));
+    const name=element("p",priority.full_name,"priority-repository");name.title=priority.full_name;
+    copy.append(element("span","Next action","decision-kicker"),element("h2",priority.status==="incomplete"?"Restore missing evidence":"Review "+(high?high+" high-priority observation"+(high===1?"":"s"):"reported findings")),name);
     action.append(copy,button("Open assessment",()=>scanDetails(priority.assessment_id,true),true));
   }
   rank.replaceChildren(...risky.slice(0,5).map(postureRow));
@@ -829,7 +840,9 @@ async function openVulnerability(id){
   show("vulnerability-detail",true);target.replaceChildren(element("p","Loading vulnerability history…"));target.focus();target.scrollIntoView({block:"start"});
   try{
     const data=await request("/api/repositories/"+encodeURIComponent(id)+"/vulnerabilities");if(version!==vulnerabilityVersion)return;
-    const heading=element("div",undefined,"section-title"),label=element("div");label.append(element("h2",data.full_name),element("p",data.branch+" · Assessment comparison","muted"));
+    const heading=element("div",undefined,"section-title"),label=element("div"),repositoryTitle=element("h2",data.full_name,"repository-title");
+    repositoryTitle.title=data.full_name; repositoryTitle.setAttribute("aria-label",data.full_name);
+    label.append(repositoryTitle,element("p",data.branch+" · Assessment comparison","muted"));
     const actions=element("div",undefined,"actions");actions.append(button("Close",closeVulnerability));
     if(data.current)actions.append(button("Assessment",()=>scanDetails(data.current.id,true)));
     heading.append(label,actions);target.replaceChildren(heading);
