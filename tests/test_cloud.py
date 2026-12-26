@@ -301,8 +301,9 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(self.client.post(path+'/pr-checks',headers=self.origin,json={'enabled':False}).status_code,200)
         self.assertFalse(self.client.get('/api/repositories').json()['repositories'][0]['pr_checks_enabled'])
         prs=self.client.get(path+'/pull-requests').json()['pull_requests']
-        self.assertEqual([pr['number'] for pr in prs],[42])
-        self.assertEqual(self.client.post(path+'/pull-requests/43/scan',headers=self.origin).status_code,409)
+        self.assertEqual([pr['number'] for pr in prs],[42,43])
+        self.assertTrue(prs[1]['fork'])
+        self.assertEqual(self.client.post(path+'/pull-requests/43/scan',headers=self.origin).status_code,202)
         self.assertEqual(self.client.post(path+'/pull-requests/42/scan',headers=self.origin).status_code,202)
         self.assertEqual(self.store.pr['commit'],'b'*40)
         self.assertEqual(self.store.pr['branch'],'refs/heads/feature')

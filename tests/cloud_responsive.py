@@ -37,7 +37,7 @@ FINDINGS = [
 DETAIL = {
     **SCANS[0], "source_sha256": "a" * 64, "retry_available": True, "assessment_attempt": 1,
     "check_delivery_state": "disabled", "trigger_type": "manual",
-    "result": {"outcome": "DENY", "signed_evidence": {}, "reasons": ["production high severity: " + FINDINGS[0]["rule"]],
+    "result": {"policy_version":"0.3.0","outcome": "DENY", "signed_evidence": {}, "reasons": ["production high severity: " + FINDINGS[0]["rule"]],
                "technologies": ["python"], "coverage": {"files": 100, "code_files": 80, "binary_files": 2,
                  "language_inventory": [{"language":"python","files":80,"sast_rules":"configured rules"}]},
                "scans": [{"scanner": s, "status": "complete", "findings": 1 if s == "semgrep" else 0}
@@ -48,7 +48,7 @@ DETAIL = {
 PROPOSALS = {"enabled": True, "provider": "groq", "publish_enabled": True, "proposals": [{
     "id": "proposal-one", "status": "review", "finding_index": 0, "proposal_sha256": "b" * 64,
     "proposal": {"payload": {"file": PATH, "rationale": "Validate parsed input.", "verification": "Check valid and invalid inputs.",
-                 "validation_passed": True, "diff": "--- a/" + PATH + "\n+++ b/" + PATH + "\n+ " + "x" * 180}}
+                 "validation_contract": "functional-v2", "scanner_validation_passed": True, "runtime_validation": {"language":"python","syntax":"passed","baseline_tests":"passed","candidate_tests":"passed","tests_executed":True}, "validation_passed": True, "diff": "--- a/" + PATH + "\n+++ b/" + PATH + "\n+ " + "x" * 180}}
 }]}
 
 

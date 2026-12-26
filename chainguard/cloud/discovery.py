@@ -29,7 +29,7 @@ def run():
     store=DiscoveryStore(private_file('CG_CLOUD_DISCOVERY_DSN_FILE'))
     github=InstallationClient(os.environ['CG_GITHUB_APP_ID'],os.environ['CG_GITHUB_PRIVATE_KEY_FILE'])
     after=0
-    print('Automatic default branch and same-repository PR discovery for opted-in repositories.',flush=True)
+    print('Automatic default branch and PR discovery (including public forks) for opted-in repositories.',flush=True)
     with Pulse(store):
         while True:
             try:after=cycle(store,github,after)

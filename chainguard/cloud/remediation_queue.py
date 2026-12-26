@@ -25,6 +25,8 @@ def preview_evidence(scans):
 
 
 def request(conn,scan,index,retry=False):
+    if str(scan.get('branch_ref','')).startswith('refs/pull/'):
+        raise QueueUnavailable('AI remediation is disabled for external fork pull requests')
     findings=(scan['result'] or {}).get('findings',[])
     if scan['status']!='completed' or not scan['source_sha256'] or not (scan['result'] or {}).get('signed_evidence'):
         raise QueueUnavailable('Completed signed assessment required')

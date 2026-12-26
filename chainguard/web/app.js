@@ -252,7 +252,7 @@ $("filter").addEventListener("change",render);
 $("scan-form").addEventListener("submit",async event=>{
   event.preventDefault();
   const file=$("source").files[0];
-  if(!file||file.size>10*1024*1024){toast("Select a ZIP archive up to 10 MB.",true);return;}
+  if(!file||file.size>25*1024*1024){toast("Select a ZIP archive up to 25 MB.",true);return;}
   const button=event.submitter;button.disabled=true;
   const params=new URLSearchParams({project:$("project").value.trim(),environment:$("environment").value,profile:$("profile").value});
   try{await api("/api/scans?"+params,{method:"POST",headers:{"Content-Type":"application/zip"},body:file});$("new-scan").close();$("scan-form").reset();view("scans");toast("Scan queued.");await refresh();}catch(error){toast(error.message,true);}finally{button.disabled=false;}

@@ -32,7 +32,7 @@ class DetectionTests(unittest.TestCase):
                 (root / name).touch()
             (root / "node_modules").mkdir()
             (root / "node_modules" / "requirements.txt").touch()
-            self.assertEqual(detect(root), ("cpp", "javascript", "ros", "terraform"))
+            self.assertEqual(detect(root), ("cpp", "javascript", "python", "ros", "terraform"))
 
     def test_symlink_is_not_followed(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:

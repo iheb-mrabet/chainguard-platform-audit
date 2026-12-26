@@ -11,7 +11,7 @@ import time
 
 from .adapters import SCANNERS as EXTERNAL_SCANNERS
 from .archive import extract_zip, ArchiveError
-from .detect import detect, SAST_RULES
+from .detect import detect, SAST_RULES, ASSET_LANGUAGES
 from .model import ScanStatus
 from .native import scan, SCANNERS as NATIVE_SCANNERS
 from .policy import evaluate
@@ -48,7 +48,7 @@ def scan_source(blob: bytes, environment: str, profile: str, *, resolve_python: 
             evidence += run_all(root)
             required += EXTERNAL_SCANNERS
         decision = asdict(evaluate(environment, evidence, required))
-        decision["policy_version"] = "0.2.0"
+        decision["policy_version"] = "0.3.0"
         decision["findings"] = [asdict(f) for report in evidence for f in report.findings]
         decision["finding_count"] = len(decision["findings"])
         decision["scans"] = [
@@ -69,10 +69,12 @@ def scan_source(blob: bytes, environment: str, profile: str, *, resolve_python: 
         languages=[entry["language"] for entry in decision["coverage"].get("language_inventory",[])]
         decision["coverage"]["scanner_plan"]={
             "sast_languages":[name for name in languages if name in SAST_RULES],
-            "sast_gaps":[name for name in languages if name not in SAST_RULES],
+            "sast_gaps":[name for name in languages if name not in SAST_RULES and name not in ASSET_LANGUAGES],
             "required_scanners":list(required),
             "semgrep_language_routing":profile=="integrated",
             "source_execution":False,
+            "config_scope":"selected baseline configuration patterns only",
+            "dependency_scope":"Trivy package vulnerabilities only" if profile=="integrated" else "not assessed",
         }
         decision["scope"] = "baseline rules only" if profile == "baseline" else "configured local and OCI scanner rules"
         # This prototype has no artifact-bound attestations. Never claim production authorization.
@@ -91,7 +93,7 @@ def scan_source(blob: bytes, environment: str, profile: str, *, resolve_python: 
 
 def failure(reason: str) -> dict:
     return {"outcome": "DENY", "reasons": [reason], "findings": [], "finding_count": 0,
-            "scans": [], "coverage": {}, "release_authorized": False, "policy_version": "0.2.0"}
+            "scans": [], "coverage": {}, "release_authorized": False, "policy_version": "0.3.0"}
 
 
 def deliver(event: dict, result: dict) -> str:

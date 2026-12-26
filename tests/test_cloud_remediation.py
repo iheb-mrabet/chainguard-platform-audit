@@ -42,7 +42,7 @@ def archive(source=SOURCE):
 
 def assessment(findings):
     return {'outcome':'DENY' if findings else 'ALLOW','release_authorized':False,
-        'policy_version':'0.2.0','findings':findings,'scans':[{'scanner':s,'status':'complete','findings':0} for s in sorted(ALL_SCANNERS)]}
+        'policy_version':'0.3.0','findings':findings,'scans':[{'scanner':s,'status':'complete','findings':0} for s in sorted(ALL_SCANNERS)]}
 
 
 class RepairTests(unittest.TestCase):
@@ -110,9 +110,10 @@ class RepairTests(unittest.TestCase):
                     runner=Mock(return_value='passed')
                     runtime=verify_runtime(blob,candidate,target,runner)
                     self.assertEqual(runner.call_args.args[2],program)
-                    self.assertTrue(runtime_passed(runtime,lang))
+                    self.assertFalse(runtime_passed(runtime,lang))
                     proposal=create_proposal(job,self.task,target,response,candidate,after,diff,scanned,self.repair_key,'model',runtime)
-                    self.assertTrue(proposal['payload']['validation_passed'])
+                    self.assertFalse(proposal['payload']['validation_passed'])
+                    self.assertTrue(proposal['payload']['scanner_validation_passed'])
                     self.assertFalse(proposal['payload']['tests_executed'])
                     self.assertFalse(create_proposal(job,self.task,target,response,candidate,after,diff,scanned,self.repair_key,'model')['payload']['validation_passed'])
                 args=command('example/runtime@sha256:'+'a'*64,Path('/tmp/source'),'cg-validation-fixture',program,['--version'])
@@ -162,13 +163,14 @@ class RepairTests(unittest.TestCase):
 
     def test_worker_review_then_exact_approved_patch(self):
         original=canonical(self.job['result'])
-        process_one(self.store,self.github,self.repair_key,self.public,'configured-model',self.provider,self.scanner,proposal_public=self.repair_public)
+        runtime={'language':'python','syntax':'passed','baseline_tests':'passed','candidate_tests':'passed','tests_executed':True}
+        process_one(self.store,self.github,self.repair_key,self.public,'configured-model',self.provider,self.scanner,proposal_public=self.repair_public,runtime_validator=Mock(return_value=runtime))
         args,kw=self.store.finish.call_args
         self.assertEqual(args[1],'review')
         envelope=kw['proposal'];digest=kw['digest']
         self.assertTrue(verify(envelope,self.repair_public,schema=PROPOSAL_SCHEMA))
         self.assertFalse(verify(envelope,self.public))
-        self.assertFalse(envelope['payload']['tests_executed'])
+        self.assertTrue(envelope['payload']['tests_executed'])
         self.assertEqual(canonical(self.job['result']),original)
         self.github.publish_draft.assert_not_called()
         approved={**self.task,'status':'publishing','proposal':envelope,'proposal_sha256':digest,'approved_sha256':digest}
@@ -178,6 +180,29 @@ class RepairTests(unittest.TestCase):
         self.github.publish_draft.return_value='https://github.com/owner/repo/pull/12'
         self.assertEqual(publish(self.store,self.github,self.job,approved,self.public,True,self.repair_public),self.github.publish_draft.return_value)
         self.assertEqual(self.github.publish_draft.call_args.args[2:5],('app.py',SOURCE,b'def parse(text):\n    return int(text)\n'))
+
+    def test_audit_obfuscated_candidate_and_untested_behavior_change(self):
+        from chainguard.worker import scan_source
+        def scanner(blob,environment,profile):
+            result=scan_source(blob,environment,'baseline')
+            result['scans'] += [{'scanner':name,'status':'complete','findings':0}
+                                for name in ('semgrep','gitleaks','trivy')]
+            return result
+        for replacement,runtime,scanner_pass in (
+            ('    return getattr(__builtins__,"e"+"val")(text)\n',None,False),
+            ('    return str(text)\n',None,True),
+            ('    return str(text)\n',{'language':'python','syntax':'passed',
+              'baseline_tests':'passed','candidate_tests':'failed','tests_executed':True},True)):
+            with self.subTest(replacement=replacement,runtime=runtime):
+                self.provider.return_value={**RESPONSE,'replacement':replacement}
+                process_one(self.store,self.github,self.repair_key,self.public,'configured-model',
+                            self.provider,scanner,proposal_public=self.repair_public,
+                            runtime_validator=Mock(return_value=runtime))
+                args,kw=self.store.finish.call_args
+                self.assertEqual(args[1],'blocked')
+                self.assertIs(kw['proposal']['payload']['scanner_validation_passed'],scanner_pass)
+                self.assertFalse(kw['proposal']['payload']['validation_passed'])
+        self.github.publish_draft.assert_not_called()
 
     def test_fail_closed_and_revocation(self):
         incomplete={**assessment([]),'scans':[]}

@@ -15,6 +15,7 @@ import uuid
 
 from .adapters import SCANNERS, MAX_REPORT_BYTES, load_report, ReportError
 from .model import ScanEvidence, ScanStatus
+from .detect import semgrep_targets
 
 RULES = Path(__file__).parent / "rules"
 IMAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[a-f0-9]{64}$")
@@ -33,13 +34,14 @@ def command(scanner: str, image: str, source: Path, name: str, trivy_cache: Path
     if any("," in str(x) for x in (source, RULES, trivy_cache or "")):
         raise ValueError("invalid mount path")
     if scanner == "semgrep":
+        targets=["/src/"+p for p in semgrep_targets(source)] if source.is_dir() else []
         return args + ["--entrypoint", "semgrep", image, "scan", "--config=/rules/semgrep.yml",
                        "--metrics=off", "--disable-version-check", "--disable-nosem",
-                       "--no-git-ignore", "--json", "/src"]
+                       "--no-git-ignore", "--skip-unknown-extensions", "--json"] + (targets or ["/src"])
     if scanner == "gitleaks":
         return args + ["--entrypoint", "gitleaks", image, "dir", "/src",
                        "--config=/rules/gitleaks.toml", "--redact=100",
-                       "--ignore-gitleaks-allow", "--no-banner", "--no-color",
+                       "--ignore-gitleaks-allow", "--gitleaks-ignore-path=/rules", "--no-banner", "--no-color",
                        "--report-format=json", "--report-path=-", "--exit-code=3"]
     if scanner == "trivy" and trivy_cache is not None and trivy_cache.is_dir():
         return args + ["--mount", f"type=bind,src={trivy_cache},dst=/cache,readonly",

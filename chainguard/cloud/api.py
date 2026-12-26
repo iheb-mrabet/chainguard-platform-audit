@@ -387,7 +387,7 @@ def create_app(config=None,store=None,provider=None,google_provider=None):
         match=enrolled_repo(principal,repo_id)
         try:
             pr=provider.pull_request(github_token(principal),match,number)
-            if not pr:raise HTTPException(409,'Only open same-repository pull requests are supported')
+            if not pr:raise HTTPException(409,'Only open pull requests are supported')
             return store.schedule_pr(principal['workspace_id'],match,pr,**scope(principal))
         except ProviderUnavailable as exc:raise HTTPException(502,'Pull request head lookup unavailable') from exc
         except QueueUnavailable as exc:raise HTTPException(409,str(exc)) from exc

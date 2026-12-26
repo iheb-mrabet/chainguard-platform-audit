@@ -19,6 +19,12 @@ jobs:
         run: python3 -m pip install -r requirements.txt
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
+      - name: Verify Semgrep rules against safe and vulnerable cases
+        env:
+          CG_SEMGREP_IMAGE: semgrep/semgrep@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+        run: |
+          docker pull "$CG_SEMGREP_IMAGE"
+          python3 -m unittest tests.test_semgrep_rules -v
       - name: Cloud workspace controller tests
         run: node tests/cloud_ui.cjs
       - name: Responsive cloud workspace browser tests

@@ -14,16 +14,26 @@ SOURCE_LANGUAGES={
     ".py":"python",".js":"javascript",".jsx":"javascript",".mjs":"javascript",".cjs":"javascript",".ts":"typescript",".tsx":"typescript",
     ".c":"c",".h":"c-family",".cpp":"cpp",".cc":"cpp",".cxx":"cpp",".hpp":"cpp",".hh":"cpp",
     ".java":"java",".go":"go",".rs":"rust",".cs":"csharp",".rb":"ruby",".php":"php",
-    ".sh":"shell",".sdf":"gazebo-assets",".world":"gazebo-assets",".urdf":"ros-assets",".xacro":"ros-assets",
+    ".sh":"shell",".bash":"shell",".zsh":"shell",".kt":"kotlin",".kts":"kotlin",
+    ".scala":"scala",".swift":"swift",".lua":"lua",".pl":"perl",".pm":"perl",".ps1":"powershell",
+    ".dart":"dart",".ex":"elixir",".exs":"elixir",".groovy":"groovy",".vb":"visual-basic",
+    ".fs":"fsharp",".fsx":"fsharp",".r":"r",".sdf":"gazebo-assets",".world":"gazebo-assets",".urdf":"ros-assets",".xacro":"ros-assets",
 }
 
 # Detection and coverage are distinct: a detected language is not necessarily scanned by a local SAST rule.
 SAST_RULES={"python":"baseline + configured Semgrep rules","javascript":"baseline + configured Semgrep rules",
             "typescript":"baseline + configured Semgrep rules","c":"baseline + configured Semgrep rules",
             "cpp":"baseline + configured Semgrep rules","c-family":"baseline + configured Semgrep rules",
-            "java":"baseline + configured Semgrep rules"}
+            "java":"baseline + configured Semgrep rules",
+            "go":"baseline + configured Semgrep rules","shell":"baseline pattern rules only"}
+ASSET_LANGUAGES={"gazebo-assets","ros-assets"}
+SEMGREP_LANGUAGES=set(SAST_RULES)-{"shell"}
 
-IGNORED = {".git", ".venv", "venv", "node_modules", "__pycache__", "build", "dist", "vendor"}
+def semgrep_targets(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+                  if p.is_file() and SOURCE_LANGUAGES.get(p.suffix.lower()) in SEMGREP_LANGUAGES)
+
+IGNORED = {".git"}
 MAX_ENTRIES = 50_000
 
 

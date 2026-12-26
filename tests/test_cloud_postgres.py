@@ -505,7 +505,7 @@ class PostgresIsolationTests(unittest.TestCase):
         self.assertEqual(next(x for x in attempts if x['id']==old['id'])['status'],'failed')
         claimed=service.claim()['task']
         self.assertEqual(claimed['id'],task['id'])
-        self.assertTrue(service.finish(claimed,'review',proposal={'fixture':True},digest='b'*64))
+        self.assertTrue(service.finish(claimed,'review',proposal={'payload':{'validation_contract':'functional-v2','validation_passed':True,'scanner_validation_passed':True,'runtime_validation':{'language':'python','syntax':'passed','baseline_tests':'passed','candidate_tests':'passed','tests_executed':True}}},digest='b'*64))
         self.assertFalse(self.store.approve_remediation(one,scan_id,task['id'],'c'*64,{rid:7}))
         self.assertFalse(self.store.approve_remediation(two,scan_id,task['id'],'b'*64,{rid:7}))
         self.assertTrue(self.store.approve_remediation(one,scan_id,task['id'],'b'*64,{rid:7}))

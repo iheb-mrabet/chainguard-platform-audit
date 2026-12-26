@@ -154,13 +154,18 @@ def enqueue(conn,repo,commit,branch,trigger,retry_id=None,pull_request_number=No
       FROM cg.scan_jobs WHERE workspace_id=%s""",(repo['workspace_id'],)).fetchone()
     if counts['total']>=5000 or counts['pending']>=20:
         raise QueueUnavailable('Workspace scan quota reached')
-    # Only the consent-bearing runtime request may set this column.
-    column=",resolve_python" if resolve_python else ""
-    value=",true" if resolve_python else ""
-    row=conn.execute(f"""INSERT INTO cg.scan_jobs(id,workspace_id,github_repository_id,github_installation_id,
-      enrollment_id,commit_sha,branch_ref,trigger_type,assessment_attempt,pull_request_number,policy_profile,policy_revision,retry_count{column}) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s{value})
-      RETURNING id,status""",(uuid4(),repo['workspace_id'],repo['github_repository_id'],
-        repo['github_installation_id'],repo['enrollment_id'],commit,branch,trigger,attempt,pull_request_number,policy['policy_profile'],revision,retries)).fetchone()
+    # Only the consent-bearing runtime role has INSERT(resolve_python).
+    params=(uuid4(),repo['workspace_id'],repo['github_repository_id'],
+        repo['github_installation_id'],repo['enrollment_id'],commit,branch,trigger,attempt,pull_request_number,
+        policy['policy_profile'],revision,retries)
+    if resolve_python:
+        row=conn.execute("""INSERT INTO cg.scan_jobs(id,workspace_id,github_repository_id,github_installation_id,
+          enrollment_id,commit_sha,branch_ref,trigger_type,assessment_attempt,pull_request_number,policy_profile,policy_revision,retry_count,resolve_python)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,true) RETURNING id,status""",params).fetchone()
+    else:
+        row=conn.execute("""INSERT INTO cg.scan_jobs(id,workspace_id,github_repository_id,github_installation_id,
+          enrollment_id,commit_sha,branch_ref,trigger_type,assessment_attempt,pull_request_number,policy_profile,policy_revision,retry_count)
+          VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id,status""",params).fetchone()
     return {'id':str(row['id']),'status':row['status'],'duplicate':False}
 
 
