@@ -6,12 +6,12 @@ import re
 import stat
 import zipfile
 
-MAX_UPLOAD = 10 * 1024 * 1024
-MAX_EXPANDED = 24 * 1024 * 1024
-MAX_FILE = 2 * 1024 * 1024
-MAX_FILES = 1500
+MAX_UPLOAD = 25 * 1024 * 1024
+MAX_EXPANDED = 64 * 1024 * 1024
+MAX_FILE = 4 * 1024 * 1024
+MAX_FILES = 5000
 MAX_DEPTH = 20
-IGNORED = {".git", "node_modules", ".venv", "__pycache__", "vendor", "dist", "build"}
+
 
 
 class ArchiveError(ValueError):
@@ -51,14 +51,13 @@ def extract_zip(data: bytes, root: Path) -> Snapshot:
                 if canonical in seen:
                     raise ArchiveError("duplicate archive entry")
                 seen.add(canonical)
+                if any(part.casefold() == ".git" for part in p.parts):
+                    raise ArchiveError("Git metadata is not accepted in source snapshots")
                 if entry.is_dir():
                     continue
                 total += entry.file_size
                 if entry.file_size > MAX_FILE or total > MAX_EXPANDED:
                     raise ArchiveError("archive expansion limit exceeded")
-                if any(part in IGNORED for part in p.parts):
-                    ignored += 1
-                    continue
                 target = root.joinpath(*p.parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(entry) as stream:

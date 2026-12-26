@@ -97,6 +97,44 @@ class CloudPipelineTests(unittest.TestCase):
             self.assertEqual(app.archive(job),b'PKfixture')
             with self.assertRaises(ProviderUnavailable):app.archive({**job,'github_repository_id':9})
 
+    def test_public_fork_archive_uses_no_credentials_and_validates_live_head(self):
+        from chainguard.cloud.installation import ForkUnavailable
+        with TemporaryDirectory() as d:
+            path=Path(d)/'app-key.pem'
+            key=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+            path.write_bytes(key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+            path.chmod(0o600)
+            head={'id':9,'full_name':'contributor/project','private':False}
+            pr={'number':42,'state':'open','base':{'repo':{'id':8}},
+                'head':{'repo':head,'sha':'b'*40,'ref':'feature'}}
+            downloads=[]
+            def handler(request):
+                if request.url.path=='/app/installations/7/access_tokens':
+                    self.assertEqual(json.loads(request.content),{'repository_ids':[8],
+                        'permissions':{'contents':'read','pull_requests':'read'}})
+                    return httpx.Response(201,json={'token':'fixture_'+('x'*24)})
+                if request.url.path=='/repos/owner/repo':
+                    return httpx.Response(200,json={'id':8})
+                if request.url.path=='/repos/owner/repo/pulls/42':
+                    self.assertIn('Authorization',request.headers)
+                    return httpx.Response(200,json=pr)
+                self.assertNotIn('Authorization',request.headers)
+                if request.url.path=='/repos/contributor/project':
+                    return httpx.Response(200,json={'id':9,'private':False})
+                self.assertEqual(str(request.url),'https://codeload.github.com/contributor/project/zip/'+'b'*40)
+                downloads.append(str(request.url))
+                return httpx.Response(200,content=b'PKfixture')
+            app=InstallationClient('12345',path,httpx.MockTransport(handler))
+            job={'github_installation_id':7,'github_repository_id':8,'full_name':'owner/repo','commit_sha':'b'*40,
+                 'branch_ref':'refs/pull/42/head','pull_request_number':42}
+            self.assertEqual(app.archive(job),b'PKfixture')
+            with self.assertRaises(ForkUnavailable):app.archive({**job,'commit_sha':'c'*40})
+            head['private']=True
+            with self.assertRaises(ForkUnavailable):app.archive(job)
+            head['private']=False;head['full_name']='../../unsafe'
+            with self.assertRaises(ForkUnavailable):app.archive(job)
+            self.assertEqual(len(downloads),1)
+
     def test_signed_worker_result_and_tenant_binding(self):
         job={'id':uuid4(),'workspace_id':uuid4(),'enrollment_id':uuid4(),'github_repository_id':8,
              'github_installation_id':7,'commit_sha':'a'*40,'full_name':'owner/repo'}
@@ -132,8 +170,9 @@ class CloudPipelineTests(unittest.TestCase):
         payload={'installation':{'id':7},'repository':{'id':8},'action':'synchronize','pull_request':pull}
         event=event_data('pull_request',json.dumps(payload))
         self.assertEqual(event,{'action':'pull_request','installation':7,'repository':8,'commit':'b'*40,'branch':'refs/heads/feature','number':42})
-        for altered in ({**pull,'draft':True},{**pull,'head':{**pull['head'],'repo':{'id':9}}}):
-            self.assertEqual(event_data('pull_request',json.dumps({**payload,'pull_request':altered})),{'action':'ignore'})
+        self.assertEqual(event_data('pull_request',json.dumps({**payload,'pull_request':{**pull,'draft':True}})),{'action':'ignore'})
+        fork={**pull,'head':{**pull['head'],'repo':{'id':9}}}
+        self.assertEqual(event_data('pull_request',json.dumps({**payload,'pull_request':fork})),{**event,'branch':'refs/pull/42/head'})
         class Store:
             def __init__(self):self.scheduled=[]
             def repositories(self,after):return [{'github_repository_id':8}]

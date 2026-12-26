@@ -21,7 +21,7 @@ from .risk import policy_snapshot
 from .remediation_queue import eligible,complete_evidence,preview_evidence
 from .queue import REQUIRED_SCANNERS
 from .languages import language
-from .runtime_validation import runtime_passed
+from .runtime_validation import runtime_passed,VALIDATION_CONTRACT
 
 PROPOSAL_SCHEMA='chainguard.remediation-proposal.v1'
 ALL_SCANNERS=REQUIRED_SCANNERS
@@ -37,6 +37,8 @@ def sha(value):return hashlib.sha256(value).hexdigest()
 
 
 def verified_source(job,public):
+    if str(job.get('branch_ref','')).startswith('refs/pull/'):
+        raise RepairError('AI source sharing and draft publication are disabled for fork pull requests')
     result=job.get('result') or {}
     envelope=result.get('signed_evidence')
     if job.get('status')!='completed' or not envelope or not verify(envelope,public):
@@ -46,6 +48,8 @@ def verified_source(job,public):
         or payload.get('source_sha256')!=job['source_sha256']
         or payload.get('assessment')!={k:v for k,v in result.items() if k!='signed_evidence'}):
         raise RepairError('Source assessment binding failed')
+    if payload['assessment'].get('policy_version')!='0.3.0':
+        raise RepairError('Historical scanner policy; perform a fresh assessment before AI remediation')
     if payload['assessment'].get('repository_policy',{'profile':'standard','revision':1})!=policy_snapshot(job):
         raise RepairError('Source policy snapshot differs')
     return payload
@@ -231,15 +235,17 @@ def create_proposal(job,task,target,response,candidate_blob,after,diff,candidate
     source=job['result']['signed_evidence']
     original=source['payload']['assessment']
     passed,reason=validate_candidate(original,candidate,target['finding'],target['related'])
+    scanner_passed=passed
     target_passed,_=verify_target(original,candidate,target['finding'],target['related'])
-    if not runtime_passed(runtime,target.get('language','python')):
-        passed=False;reason='Candidate runtime verification failed or is unavailable'
+    if passed and not runtime_passed(runtime,target.get('language','python')):
+        passed=False;reason='Scanner checks passed; functional tests did not pass on both snapshots'
     record={'kind':'chainguard.remediation-proposal.v1',**binding(job),'remediation_id':str(task['id']),
         'finding_index':task['finding_index'],'source_assessment_sha256':sha(canonical(source)),
         'source_sha256':job['source_sha256'],'file':target['relative'],'file_sha256':target['file_sha256'],
         'candidate_file_sha256':sha(after),'candidate_source_sha256':sha(candidate_blob),
         'replacement':response['replacement'],'diff':diff,'rationale':response['rationale'],
         'verification':response['verification'],'model':model,'validation_passed':passed,
+        'validation_contract':VALIDATION_CONTRACT,'scanner_validation_passed':scanner_passed,
         'candidate_assessment':candidate,'targeted_findings':target['related'],'target_resolution_passed':target_passed,'reason':reason,'release_authorized':False,
         'tests_executed':bool(runtime and runtime.get('tests_executed')),'runtime_validation':runtime}
     envelope=sign(record,private,schema=PROPOSAL_SCHEMA)

@@ -123,6 +123,8 @@ function tone(value){
   return "";
 }
 const scannerDiagnostics={
+  semgrep_source_coverage_gap:"Semgrep did not attest scanning every configured source target.",
+  unsupported_source_language:"A recognized application language has no configured baseline SAST.",
   docker_unavailable:"Docker is unavailable on the scanner host. Start Docker and check WSL integration.",
   dependency_database_missing:"The offline Trivy database is missing. Provision the approved cached database.",
   dependency_database_failed:"Trivy could not use a required vulnerability database. Check database compatibility and permissions.",
@@ -213,11 +215,12 @@ async function openPullRequests(repo){
     const result=await request("/api/repositories/"+encodeURIComponent(repo.id)+"/pull-requests");
     if(version!==prVersion)return;
     const heading=element("div",undefined,"section-title"),label=element("div");
-    label.append(element("h2","Open pull requests"),element("p",repo.full_name+" · Same-repository heads","muted"));
+    label.append(element("h2","Open pull requests"),element("p",repo.full_name+" · Immutable pull-request heads","muted"));
     const controls=element("div",undefined,"actions");controls.append(button("Refresh",()=>openPullRequests(repo)),button("Close",()=>closePullRequests()));heading.append(label,controls);target.replaceChildren(heading);
     const rows=result.pull_requests;
     for(const pr of rows){
       const actions=element("div",undefined,"actions");
+      if(pr.fork)actions.append(badge("Fork","pending"));
       if(pr.draft)actions.append(badge("Draft","pending"));
       if(canScan())actions.append(button("Scan PR",async()=>openScheduled(await request("/api/repositories/"+encodeURIComponent(repo.id)+"/pull-requests/"+encodeURIComponent(pr.number)+"/scan","POST")),true));
       if(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.full_name)&&Number.isSafeInteger(pr.number)&&pr.number>0){
@@ -225,7 +228,7 @@ async function openPullRequests(repo){
       }
       target.append(entry("#"+pr.number+" "+pr.title,[pr.commit.slice(0,12),branch(pr.branch)].join(" · "),actions));
     }
-    if(!rows.length)target.append(element("p","No open same-repository pull requests.","empty"));
+    if(!rows.length)target.append(element("p","No open pull requests.","empty"));
   }catch(e){if(version===prVersion){target.replaceChildren(element("p","Pull requests unavailable."),button("Close",()=>closePullRequests()));message(e.message);}}
 }
 function openPolicy(repo){
@@ -349,6 +352,12 @@ function metadata(values){
 const findingGuide={
   "unsafe-call":["Potentially unsafe Python call","Dynamic execution, unsafe deserialization or a shell call can execute unintended operations if input is attacker-controlled.","Inspect data flow. Replace dynamic execution or unsafe deserialization with a restricted parser or explicit operations."],
   "shell-true":["Shell command execution","Running a subprocess through a shell can make untrusted input interpretable as commands.","Use a fixed executable and argument array with shell disabled. Validate inputs."],
+  "sql-injection":["Potential SQL injection","A SQL query is assembled from dynamic values. Untrusted values can change query semantics.","Use bound parameters; compose identifiers only with trusted identifier-quoting APIs."],
+  "path-traversal":["Potential path traversal","Request-controlled input reaches a filesystem path.","Resolve and constrain paths to an approved directory; validate names and permissions."],
+  "dom-xss":["Potential DOM cross-site scripting","Dynamic content is assigned to an HTML execution sink.","Use textContent for plain text or a trusted, correctly configured HTML sanitizer."],
+  "cg-python-sql-interpolation":["Potential SQL injection","Dynamic SQL construction can expose an injection point.","Bind input values as query parameters."],
+  "cg-python-path-traversal":["Potential path traversal","A request value reaches a file-opening operation.","Validate and constrain paths before opening files."],
+  "cg-javascript-dom-xss":["Potential DOM cross-site scripting","Dynamic content reaches an HTML sink.","Use textContent or a trusted HTML sanitizer."],
   "dynamic-eval":["Dynamic code execution","Evaluating a string as code can allow untrusted input to change program behavior.","Use a parser or explicit supported operations instead of evaluating strings."],
   "shell-exec":["Shell execution","Executing constructed command strings can create command-injection risk.","Prefer argument arrays and fixed executable names; validate input."],
   "unsafe-buffer-call":["Potentially unsafe buffer operation","Unbounded copies or formatting can overwrite a destination buffer.","Use length-aware operations and verify destination capacity."],
@@ -499,15 +508,17 @@ async function scanDetails(id,focus=false,automatic=false){
     if(scan.policy_current===false)summary.append(element("p","Historical policy revision. Reassess the repository before requesting or publishing AI remediation.","muted"));
     const reasons=scan.result.reasons||[];
     if(reasons.length){const list=element("ul",undefined,"reason-list");for(const reason of reasons)list.append(element("li",reason));summary.append(list);}
-    else if(verdict==="ALLOW")summary.append(element("p","No blocking rule in the selected assessment profile."));
+    else if(verdict==="ALLOW")summary.append(element("p","No blocking finding in the configured scan scope. This is not proof that the code is secure."));
     else summary.append(element("p","No additional policy explanation recorded."));
     if(scan.result.signed_evidence){
       const link=element("a","Download signed evidence","quiet");
       link.download="assessment-"+id+".json";link.href="/api/scans/"+encodeURIComponent(id)+"/evidence"+(workspaceSelection?"?workspace="+encodeURIComponent(workspaceSelection):"");summary.append(link);
     }
     const coverage=scan.result.coverage||{};
+    if(scan.result.policy_version!=="0.3.0")summary.append(element("p","Historical scanner policy. Start a fresh assessment before relying on this result.","muted"));
     if(Number.isInteger(coverage.files)){
       const coverageSection=block(detail,"Assessment coverage");reportJump("Coverage",coverageSection);
+      coverageSection.append(element("p","Configuration: selected baseline patterns only. Trivy: resolved package vulnerabilities only. Binary files are not source-analyzed.","muted"));
       coverageSection.append(element("p",(scan.result.technologies||[]).join(" · ")||"No technology detected"),
         element("p",coverage.files+" files · "+coverage.code_files+" code files · "+coverage.binary_files+" binary files","muted"),
         element("p",scan.result.scope||"Configured scanner rules","muted"));
@@ -515,7 +526,7 @@ async function scanDetails(id,focus=false,automatic=false){
         for(const item of coverage.language_inventory)coverageSection.append(entry(item.language,item.files+" recognized files · "+item.sast_rules));
         coverageSection.append(element("p","Technology detection is not proof of comprehensive SAST or dependency coverage.","muted"));
       }
-      if(coverage.scanner_plan?.sast_gaps?.length)coverageSection.append(element("p","Language-specific SAST gap: "+coverage.scanner_plan.sast_gaps.join(", ")+". Other configured checks still apply.","muted"));
+      if(coverage.scanner_plan?.sast_gaps?.length)coverageSection.append(element("p","Language-specific SAST gap: "+coverage.scanner_plan.sast_gaps.join(", ")+". The assessment cannot pass with an unassessed recognized source language.","muted"));
       if(coverage.dependency_vulnerability_database)coverageSection.append(element("p","Trivy report received; dependency coverage not independently attested.","muted"));
     }
     const stages=scan.result.scans||[];
@@ -547,7 +558,8 @@ async function scanDetails(id,focus=false,automatic=false){
     }
     if(!current())return;
     const completeStages=stages.length===6&&new Set(stages.filter(s=>s.status==="complete").map(s=>s.scanner)).size===6;
-    const previewStages=completeStages||dependencyGap(stages);
+    const forkScan=String(scan.branch_ref||"").startsWith("refs/pull/");
+    const previewStages=!forkScan&&scan.result.policy_version==="0.3.0"&&(completeStages||dependencyGap(stages));
     const findings=scan.result.findings||[],findingSection=block(detail,"Findings ("+findings.length+")");reportJump("Findings",findingSection);
     if(!findings.length)findingSection.append(element("p",completeStages?"No findings recorded in the available evidence.":"No findings recorded by the available scanners. Incomplete evidence must not be interpreted as a clean assessment.","muted"));
     const ordered=Array.from(findings.entries()).sort((a,b)=>{const rank=f=>f.category==="secret"?0:({"CRITICAL":0,"UNKNOWN":0,"HIGH":1,"MEDIUM":2,"LOW":3,"INFO":4}[f.severity]??0);return rank(a[1])-rank(b[1]);});
@@ -592,18 +604,19 @@ async function scanDetails(id,focus=false,automatic=false){
     if(findings.length>200)findingSection.append(element("p","Showing first 200 findings. Full signed evidence is available in the assessment."));
     const ai=block(detail,"AI remediation");reportJump("Remediation",ai);
     const provider=repairs.provider==="ollama"?"Local AI":repairs.provider==="groq"?"GroqCloud":"Hosted AI";
-    ai.append(element("p",repairError?"Remediation service unavailable.":!previewStages?"Complete source and secrets scanner evidence is required before requesting an AI fix.":!repairs.enabled?"AI remediation is disabled or unavailable for this assessment.":!completeStages?provider+" · Preview source fixes for confirmed findings. Publication remains blocked until dependency coverage is restored and a fresh assessment passes independent validation.":provider+" · Opt-in source fixes: "+(repairs.languages||["python"]).join(", ")+". Independent scans and human review are required. No automatic merge or release authorization.","muted"));
+    ai.append(element("p",repairError?"Remediation service unavailable.":forkScan?"AI sharing and draft publication are disabled for external fork code.":scan.result.policy_version!=="0.3.0"?"Refresh with a new assessment before requesting AI remediation.":!previewStages?"Complete source and secrets scanner evidence is required before requesting an AI fix.":!repairs.enabled?"AI remediation is disabled or unavailable for this assessment.":!completeStages?provider+" · Preview source fixes for confirmed findings. Publication remains blocked until dependency coverage is restored and a fresh assessment passes independent validation.":provider+" · Opt-in source fixes: "+(repairs.languages||["python"]).join(", ")+". Independent scans and human review are required. No automatic merge or release authorization.","muted"));
     if(repairs.enabled||repairError)ai.append(button("Refresh remediation",()=>scanDetails(id)));
     for(const repair of repairs.proposals){
       const section=element("section",undefined,"repair");
       section.append(entry("Finding "+(repair.finding_index+1),[date(repair.created_at),repair.error].filter(Boolean).join(" · "),badge(repair.status,tone(repair.status))));
       const proposal=repair.proposal?.payload;
+      const runtimeVerified=proposal?.validation_contract==="functional-v2"&&proposal?.validation_passed===true&&proposal?.scanner_validation_passed===true&&proposal?.runtime_validation?.syntax==="passed"&&proposal?.runtime_validation?.baseline_tests==="passed"&&proposal?.runtime_validation?.candidate_tests==="passed"&&proposal?.runtime_validation?.tests_executed===true;
       if(proposal){
         section.append(element("h3",proposal.file),element("p",proposal.rationale),element("h3","Verification plan"),element("p",proposal.verification,"verification"));
         if(proposal.targeted_findings?.length) section.append(element("p",proposal.targeted_findings.length+" correlated scanner finding(s) on the selected statement.","muted"));
         if(proposal.decision==="abstain")section.append(element("p","AI abstained. No patch was generated or published."));
         else{
-          section.append(element("p",proposal.validation_passed?"Independent scan and required validation passed.":proposal.target_resolution_passed?"Target resolution verified; remaining validation or policy blockers prevent draft publication.":"Independent validation did not pass."));
+          section.append(element("p",runtimeVerified?"Independent scanner checks and existing functional tests passed on both snapshots. Human review still required.":proposal.scanner_validation_passed?"Scanner-checked, not functionally validated. Draft publication blocked.":proposal.validation_passed?"Historical validation — reassess and regenerate before draft publication.":proposal.target_resolution_passed?"Target resolution verified; remaining validation or policy blockers prevent draft publication.":"Independent validation did not pass."));
           const runtime=proposal.runtime_validation;
           section.append(element("p",runtime?"Syntax: "+runtime.syntax+" · Baseline tests: "+runtime.baseline_tests+" · Candidate tests: "+runtime.candidate_tests:"Functional tests not executed.","muted"));
           if(proposal.candidate_assessment?.outcome==="DENY"&&proposal.candidate_assessment.reasons?.length){
@@ -614,13 +627,13 @@ async function scanDetails(id,focus=false,automatic=false){
           if(proposal.diff)section.append(element("pre",proposal.diff));
         }
       }
-      if(repair.status==="review"&&repairs.publish_enabled){
+      if(repair.status==="review"&&repairs.publish_enabled&&runtimeVerified){
         section.append(button("Approve draft pull request",async()=>{
           if(window.confirm("Approve this exact patch for a GitHub draft PR? It will create a branch, not merge or deploy.")){
             await request(base+"/"+encodeURIComponent(repair.id)+"/publish?proposal_sha256="+encodeURIComponent(repair.proposal_sha256)+"&approve=true","POST");if(current())await scanDetails(id);
           }
         },true));
-      }else if(repair.status==="review")section.append(element("p","Draft PR publication disabled by the operator."));
+      }else if(repair.status==="review")section.append(element("p",runtimeVerified?"Draft PR publication disabled by the operator.":"Fresh scanner and functional-test validation required."));
       if(repair.pr_url&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/.test(repair.pr_url)){
         const link=element("a","Review draft on GitHub","quiet");link.href=repair.pr_url;section.append(link);
       }

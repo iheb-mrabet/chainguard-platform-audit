@@ -15,7 +15,7 @@ python -m pip install -r requirements.txt
 python scripts/start.py
 ```
 
-Open **http://127.0.0.1:8001** and enter the access token read locally with `cat .cg-data/admin-token`. The launcher supervises the API, separate worker and (when configured) outbound GitHub poller; it creates private local state and an Ed25519 assessment keypair in `.cg-data/`. Never commit these files. Upload a repository ZIP (10 MB compressed, 24 MB expanded, 1,500 entries) or configure the GitHub App. Controlled fixtures remain in automated tests only.
+Open **http://127.0.0.1:8001** and enter the access token read locally with `cat .cg-data/admin-token`. The launcher supervises the API, separate worker and (when configured) outbound GitHub poller; it creates private local state and an Ed25519 assessment keypair in `.cg-data/`. Never commit these files. Upload a repository ZIP (25 MiB compressed, 64 MiB expanded, 5,000 entries, 4 MiB per file) or configure the GitHub App. Controlled fixtures remain in automated tests only.
 
 You can also run the original offline report import CLI:
 
@@ -80,7 +80,7 @@ Both containers run as a non-root user; API binds host loopback only; worker net
 
 ## Optional GitHub App / OCI profiles
 
-The default outbound GitHub mode polls all same-repository branch heads, including branches used for internal pull requests, with no additional GitHub App access. Fork pull requests are unsupported and must not be bypassed. The launcher starts polling automatically with the configured App. Read [docs/integrations.md](docs/integrations.md) for operator configuration and validation steps. Configure a required source-assessment check only after verifying same-repository PR head coverage and the GitHub plan’s support for protected private branches. Never use it as the sole production gate. The GitHub context is `chainguard/source-assessment` and is a source-only assessment, never an artifact-release authorization. Integrated scans fail closed if any required OCI scanner is unavailable.
+The default outbound GitHub mode polls all same-repository branch heads, including branches used for internal pull requests, with no additional GitHub App access. The legacy local poller does not discover external forks; use Cloud PR discovery for public forks. The launcher starts polling automatically with the configured App. Read [docs/integrations.md](docs/integrations.md) for operator configuration and validation steps. Configure a required source-assessment check only after verifying same-repository PR head coverage and the GitHub plan’s support for protected private branches. Never use it as the sole production gate. The GitHub context is `chainguard/source-assessment` and is a source-only assessment, never an artifact-release authorization. Integrated scans fail closed if any required OCI scanner is unavailable.
 
 ## Image supply-chain gate
 
@@ -135,7 +135,7 @@ No personal access token or manual repository ID is required from the developer.
 Enable automatic PR assessments per repository, or use **Pull requests** to choose
 an exact open PR head manually. Outbound discovery checks opted-in repositories
 every 90 seconds (20 repositories per cycle); verified PR webhooks can also enqueue
-assessments. Draft PRs are excluded from automatic discovery; fork PRs are unsupported.
+assessments. Draft PRs are excluded from automatic discovery. Public fork heads are downloaded anonymously after the authorized base PR and public repository identity are verified. Private/deleted forks fail closed.
 
 Configure the required GitHub status `chainguard/cloud-source-assessment` in the
 repository's ruleset after confirming checkout and status delivery. Optional
@@ -143,3 +143,30 @@ line annotations require GitHub App **Checks: Read and write** permission and
 `python scripts/cloud_dev.py --enable-prs --enable-checks`. The two options are
 independent: draft AI fix publishing and check annotations. Source checks never
 authorize artifact release or deployment.
+
+### Security assessment contract (scanner policy 0.3.0)
+
+Committed paths, including generated/vendor directories, are not silently dropped.
+Limits are explicit and fail closed. Recognized unsupported source languages,
+unreadable source, and missing configured Semgrep targets block policy approval.
+Baseline is limited, conservative pattern/AST analysis; Trivy assesses resolved
+package vulnerabilities only. Configuration checks are selected baseline rules,
+not comprehensive IaC analysis. Binary contents and unknown file types have no
+complete code coverage. ALLOW means no blocker in this assessment scope, not
+security certification. Existing assessments remain historical; manually
+reassess existing branch heads to replace old GitHub statuses.
+
+AI draft publication requires the current signed validation contract: full
+independent scanner policy approval, successful syntax checks, and existing
+functional tests passing on the original and candidate snapshots. Untested or
+failed candidates remain previews with publication blocked. The approved isolated
+runtime images and explicit runtime-test opt-in are required. Python unittest
+and JavaScript node:test are supported; other adapters may preview syntax-checked
+fixes but cannot publish without functional-test support. Tests are not proof
+of semantic equivalence, and human review is still mandatory.
+
+Run the paired Semgrep rule regression suite with the approved scanner image:
+```bash
+source ~/.config/chainguard/scanners.env
+python -m unittest tests.test_semgrep_rules -v
+```

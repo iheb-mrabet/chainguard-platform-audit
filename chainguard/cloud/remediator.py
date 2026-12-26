@@ -16,7 +16,7 @@ from .repair_model import suggest,suggest_local,suggest_groq,operator_config
 from .remediation_queue import RemediationStore
 from .worker import binding
 from .languages import runtime_image
-from .runtime_validation import verify_runtime,runtime_passed
+from .runtime_validation import verify_runtime,runtime_passed,publishable_proposal
 
 
 def publish(store,github,job,task,public,enabled,proposal_public=None):
@@ -28,7 +28,7 @@ def publish(store,github,job,task,public,enabled,proposal_public=None):
     p=envelope['payload']
     original=verified_source(job,public)
     if (digest!=task.get('proposal_sha256') or digest!=task.get('approved_sha256')
-        or p.get('kind')!=PROPOSAL_SCHEMA or p.get('validation_passed') is not True
+        or p.get('kind')!=PROPOSAL_SCHEMA or not publishable_proposal(p)
         or p.get('remediation_id')!=str(task['id']) or p.get('finding_index')!=task['finding_index']
         or any(p.get(k)!=v for k,v in binding(job).items())
         or p.get('source_sha256')!=job['source_sha256']

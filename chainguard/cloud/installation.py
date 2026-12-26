@@ -15,6 +15,10 @@ from ..github import API,FULL_NAME,SHA,_headers
 from .provider import numeric_id,ProviderUnavailable
 
 
+class ForkUnavailable(ProviderUnavailable):
+    """Fixed diagnostic for a fork requiring fresh or unavailable source evidence."""
+
+
 class InstallationClient:
     def __init__(self,app_id,key_file,transport=None):
         if not isinstance(app_id,str) or not re.fullmatch(r'[0-9]{1,20}',app_id):
@@ -79,7 +83,49 @@ class InstallationClient:
             if isinstance(exc,ProviderUnavailable):raise
             raise ProviderUnavailable('Default branch discovery unavailable') from exc
 
+    def _download(self,client,destination):
+        with client.stream('GET',destination) as stream:
+            if stream.status_code!=200:
+                raise ProviderUnavailable('Archive download failed')
+            data=bytearray()
+            for chunk in stream.iter_bytes(65536):
+                if len(data)+len(chunk)>MAX_UPLOAD:
+                    raise ProviderUnavailable('Archive exceeds size limit')
+                data.extend(chunk)
+            return bytes(data)
+
+    def fork_archive(self,job):
+        # The base repository token is used ONLY to verify current PR metadata.
+        # Public fork source retrieval is anonymous, immutable, and never follows redirects.
+        from .pull_requests import target
+        number=job.get('pull_request_number')
+        if not numeric_id(number) or job.get('branch_ref')!=f'refs/pull/{number}/head':
+            raise ForkUnavailable('Fork pull request identity is invalid')
+        with self.client() as client:
+            token=self.scoped(client,job,pull_requests=True)
+            response=client.get(f'{API}/repos/{job["full_name"]}/pulls/{number}',headers=_headers(token))
+            if response.status_code!=200:
+                raise ForkUnavailable('Fork pull request metadata unavailable')
+            body=response.json()
+            pr=target(body,job['github_repository_id'])
+            if not pr or not pr['fork'] or pr['number']!=number or pr['commit']!=job['commit_sha']:
+                raise ForkUnavailable('Fork head changed; reassess the current pull request')
+            head=body['head'].get('repo')
+            if not isinstance(head,dict) or head.get('private') is not False or not numeric_id(head.get('id')):
+                raise ForkUnavailable('Private or deleted fork cannot be scanned anonymously')
+            full_name=head.get('full_name')
+            if not isinstance(full_name,str) or not FULL_NAME.fullmatch(full_name) or any(x in ('.','..') for x in full_name.split('/')):
+                raise ForkUnavailable('Fork repository identity unavailable')
+            # Independently confirm the public repo name still resolves to the same ID.
+            with self.client() as anonymous:
+                public=anonymous.get(f'{API}/repos/{full_name}',headers={'Accept':'application/vnd.github+json'})
+                if public.status_code!=200 or public.json().get('id')!=head['id'] or public.json().get('private') is not False:
+                    raise ForkUnavailable('Public fork repository identity changed')
+                return self._download(anonymous,f'https://codeload.github.com/{full_name}/zip/{pr["commit"]}')
+
     def archive(self,job):
+        if str(job.get('branch_ref','')).startswith('refs/pull/'):
+            return self.fork_archive(job)
         with self.client() as client:
             token=self.scoped(client,job)
             response=client.get(f'{API}/repos/{job["full_name"]}/zipball/{job["commit_sha"]}',headers=_headers(token))
@@ -89,15 +135,7 @@ class InstallationClient:
             url=urlsplit(destination)
             if url.scheme!='https' or url.hostname!='codeload.github.com' or url.port is not None or url.username or url.password:
                 raise ProviderUnavailable('Untrusted archive redirect')
-            with client.stream('GET',destination) as stream:
-                if stream.status_code!=200:
-                    raise ProviderUnavailable('Archive download failed')
-                data=bytearray()
-                for chunk in stream.iter_bytes(65536):
-                    if len(data)+len(chunk)>MAX_UPLOAD:
-                        raise ProviderUnavailable('Archive exceeds size limit')
-                    data.extend(chunk)
-                return bytes(data)
+            return self._download(client,destination)
 
     def report(self,job,state):
         if state not in ('pending','failure','success'):

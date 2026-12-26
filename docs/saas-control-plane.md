@@ -399,12 +399,12 @@ installation. Existing repository enrollments retain their opt-in settings.
 
 The new discovery service uses a distinct restricted PostgreSQL role and mints
 repository-scoped installation tokens with read-only contents and PR permissions.
-Every 90 seconds it examines up to 20 opted-in repositories, checks open same-repository
+Every 90 seconds it examines up to 20 opted-in repositories, checks open same-repository and public-fork
 non-draft pull request heads, and enqueues by immutable commit hash. The existing
 verified push ingress also handles signed pull_request opened, reopened, synchronize,
 and ready_for_review events when the App subscribes to them. Drafts are excluded
-from automatic scanning; fork PRs are intentionally unsupported. An explicit scan
-of an open same-repository PR may also be started in the workspace. Duplicate source
+from automatic scanning. External forks use a separate base-PR-bound reference.
+The worker revalidates the live head SHA and public repository ID with the base App token, then fetches the exact commit anonymously from codeload.github.com. Private, deleted or changed fork heads fail closed. AI source sharing and draft publication are disabled for fork jobs. An explicit scan of an open PR may also be started in the workspace. Duplicate source
 commits reuse the existing assessment. Existing required GitHub commit status is
 `chainguard/cloud-source-assessment`; an administrator must configure a repository
 ruleset for enforcement. Polling does not replace GitHub branch protection.
@@ -435,7 +435,7 @@ snapshot as their original source evidence.
 
 GitHub's previous commit statuses remain valid in GitHub until replaced by a
 new assessment; this is explicitly shown before changing policy. The default head
-is queued immediately, and opt-in same-repository PR discovery queues their heads
+is queued immediately, and opt-in PR discovery queues their heads
 under the new revision. For enforced merges, review the new commit statuses before
 merging. This is not a deployment authorization or a retroactive revocation
 protocol. Audited waivers and per-environment release policies remain out of scope.
@@ -657,3 +657,26 @@ plain-language finding summary. Expand a finding to inspect its scanner rule,
 severity, location, affected/fixed versions, bounded advisory metadata (integrated
 Trivy only), references and recommended action. The original signed evidence is
 available separately.
+
+## Audit hardening (scanner policy 0.3.0)
+
+The baseline detects selected Python SQL interpolation, unsafe callable references
+and reflective builtins access, request-path flow, JavaScript HTML sinks, and
+Go shell execution. Semgrep receives explicit configured-language file targets
+and a report must attest those targets. This is not exhaustive SAST: dynamic
+dispatch, frameworks, unfamiliar languages, binaries and dependency resolution
+can create gaps. Unsupported recognized application languages or missing target
+evidence deny policy approval. Trivy is vulnerability-only; configuration rules
+are selected baseline patterns, not full IaC checks.
+
+The signed remediation contract functional-v2 requires scanner approval and
+both original/candidate existing tests passing. Missing runtime images, absent
+tests, failing original/candidate tests, unsupported functional runners and
+legacy validation contracts cannot publish drafts. Generated test plans are not
+executed. Human review remains mandatory. Old signed assessments remain
+historical; start a fresh assessment before generating repairs. Existing GitHub
+statuses do not automatically expire after a scanner version upgrade. Rescan
+each relevant commit before relying on its status. The GitHub private plan's
+branch-protection restriction remains; a passing status alone cannot prohibit
+a maintainer merge. Fork check/status delivery remains separately tracked and
+must be tested on a real public fork before enabling required checks.

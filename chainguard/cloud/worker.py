@@ -14,7 +14,7 @@ from ..evidence import sign,verify,canonical
 from .config import private_file
 from .heartbeat import Pulse
 from .queue import WorkerStore
-from .installation import InstallationClient
+from .installation import InstallationClient,ForkUnavailable
 from .store import now
 from .risk import apply_repository_policy,policy_snapshot
 
@@ -22,9 +22,12 @@ MAX_EVIDENCE=2*1024*1024
 
 
 def binding(job):
-    return {'job_id':str(job['id']),'workspace_id':str(job['workspace_id']),
+    result={'job_id':str(job['id']),'workspace_id':str(job['workspace_id']),
         'repository_id':str(job['github_repository_id']),'installation_id':str(job['github_installation_id']),
         'enrollment_id':str(job['enrollment_id']),'commit':job['commit_sha']}
+    if str(job.get('branch_ref','')).startswith('refs/pull/'):
+        result.update(fork_pull_request=job.get('pull_request_number'),fork_ref=job['branch_ref'])
+    return result
 
 
 def process_one(store,github,key,scanner=scan_source):
@@ -36,7 +39,12 @@ def process_one(store,github,key,scanner=scan_source):
     source_sha=None
     try:
         # Distinct Cloud check context; legacy CI gate remains untouched.
-        github.report(job,'pending')
+        try:
+            github.report(job,'pending')
+        except Exception:
+            # Some fork heads cannot receive base-repository statuses. Still assess
+            # their source; final delivery must be separately recorded, never assumed.
+            if not str(job.get('branch_ref','')).startswith('refs/pull/'):raise
         blob=github.archive(job)
         if not store.active(job):
             return True
@@ -53,6 +61,8 @@ def process_one(store,github,key,scanner=scan_source):
             'outcome':result['outcome'],'release_authorized':False,'assessment':result,
             'result_sha256':hashlib.sha256(canonical(result)).hexdigest()}
         result={**result,'signed_evidence':sign(payload,key)}
+    except ForkUnavailable as exc:
+        result=failure(str(exc));source_sha=None
     except Exception:
         result=failure('Cloud scan acquisition, execution or evidence signing failed')
         source_sha=None

@@ -6,6 +6,8 @@ rules:
     pattern-either:
       - pattern: eval(...)
       - pattern: exec(...)
+      - pattern: $ALIAS = eval
+      - pattern: $ALIAS = exec
   - id: cg-javascript-eval
     languages: [javascript, typescript]
     message: Review dynamic code execution.
@@ -25,3 +27,46 @@ rules:
     message: Review command execution; avoid invoking a shell on untrusted input.
     severity: ERROR
     pattern: Runtime.getRuntime().exec(...)
+  - id: cg-python-sql-interpolation
+    languages: [python]
+    message: Dynamic SQL query construction can permit SQL injection. Use bound parameters.
+    severity: ERROR
+    patterns:
+      - pattern-either:
+          - pattern: $CUR.execute($QUERY % $ARGS, ...)
+          - pattern: $CUR.execute($QUERY.format(...), ...)
+          - pattern: $CUR.execute($QUERY + $PARAM, ...)
+          - pattern: $CUR.execute($QUERY, ...)
+      - metavariable-regex:
+          metavariable: $QUERY
+          regex: '(?is)^(?:f["\x27].*\{|["\x27].*\b(?:SELECT|INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|WITH)\b)'
+      - pattern-not: $CUR.execute("...", ...)
+  - id: cg-python-path-traversal
+    languages: [python]
+    message: Request-controlled paths require validation and confinement.
+    severity: ERROR
+    pattern-either:
+      - pattern: open(request.args[$KEY], ...)
+      - pattern: open(request.args.get(...), ...)
+      - pattern: open(request.form[$KEY], ...)
+      - pattern: open(request.query_params[$KEY], ...)
+  - id: cg-javascript-dom-xss
+    languages: [javascript, typescript]
+    message: Dynamic HTML sinks may permit cross-site scripting. Prefer textContent.
+    severity: ERROR
+    pattern-either:
+      - patterns:
+          - pattern: $OBJ.innerHTML = $VALUE
+          - pattern-not: $OBJ.innerHTML = "..."
+      - patterns:
+          - pattern: document.write($VALUE)
+          - pattern-not: document.write("...")
+  - id: cg-go-shell-command
+    languages: [go]
+    message: Shell execution may interpret untrusted input.
+    severity: ERROR
+    pattern-either:
+      - pattern: exec.Command("sh", "-c", ...)
+      - pattern: exec.Command("bash", "-c", ...)
+      - pattern: exec.CommandContext($CTX, "sh", "-c", ...)
+      - pattern: exec.CommandContext($CTX, "bash", "-c", ...)

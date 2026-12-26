@@ -425,7 +425,14 @@ class CloudStore:
             if conn.execute("SELECT 1 FROM cg.remediations WHERE workspace_id=%s AND status IN ('queued','generating','publishing','publish_queued')",(workspace,)).fetchone():
                 return False
             row=conn.execute("""UPDATE cg.remediations SET status='publish_queued',approved_sha256=%s,publish_requested_at=now()
-                WHERE workspace_id=%s AND scan_id=%s AND id=%s AND status='review' AND proposal_sha256=%s RETURNING id""",
+                WHERE workspace_id=%s AND scan_id=%s AND id=%s AND status='review' AND proposal_sha256=%s
+                AND proposal->'payload'->>'validation_contract'='functional-v2'
+                AND proposal->'payload'->'validation_passed'='true'::jsonb
+                AND proposal->'payload'->'scanner_validation_passed'='true'::jsonb
+                AND proposal->'payload'->'runtime_validation'->>'baseline_tests'='passed'
+                AND proposal->'payload'->'runtime_validation'->>'candidate_tests'='passed'
+                AND proposal->'payload'->'runtime_validation'->>'syntax'='passed'
+                AND proposal->'payload'->'runtime_validation'->'tests_executed'='true'::jsonb RETURNING id""",
                 (proposal_digest,workspace,scan_id,task_id,proposal_digest)).fetchone()
             if row and actor is not None:self._repo_event(conn,workspace,scan["github_repository_id"],"remediation.approved")
             return bool(row)

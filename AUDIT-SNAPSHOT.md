@@ -14,4 +14,4 @@ Publication safeguards:
 - The publication is a read-only review snapshot in intent; no active release pipeline or deployment is configured.
 - No open-source license is asserted by this snapshot; availability is for review.
 
-The original working repository is unchanged. Review this snapshot's application logic and documented boundaries; do not infer production security or deployment authorization from this publication.
+This revision reflects the merged scanner policy 0.3.0 audit-hardening changes. The upstream pull request passed unit, Semgrep, PostgreSQL isolation and source-gate checks. Live public-fork status delivery and full IaC scanning are still unverified or outside the current scope. Review this snapshot's application logic and documented boundaries; do not infer production security or deployment authorization from this publication.

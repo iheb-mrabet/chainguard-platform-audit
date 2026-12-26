@@ -4,7 +4,7 @@ from .provider import numeric_id,ProviderUnavailable
 
 
 def target(value,repository_id):
-    """Only same-repository open pull requests are supported. Never fetch a fork."""
+    """Bind a fork to the base PR number, never to an untrusted branch name."""
     if not isinstance(value,dict):raise ProviderUnavailable('Invalid pull request data')
     number=value.get('number')
     base,head=value.get('base'),value.get('head')
@@ -12,14 +12,13 @@ def target(value,repository_id):
         raise ProviderUnavailable('Invalid pull request identity')
     if not isinstance(base.get('repo'),dict) or base['repo'].get('id')!=repository_id:
         raise ProviderUnavailable('Pull request base repository mismatch')
-    if not isinstance(head.get('repo'),dict) or head['repo'].get('id')!=repository_id:
-        return None
+    fork=not isinstance(head.get('repo'),dict) or head['repo'].get('id')!=repository_id
     sha,ref=head.get('sha'),head.get('ref')
     if (not isinstance(sha,str) or not SHA.fullmatch(sha) or sha=='0'*40
         or not isinstance(ref,str) or not 1<=len(ref)<=250 or any(ord(c)<32 or ord(c)==127 for c in ref)):
         raise ProviderUnavailable('Invalid pull request head')
     if value.get('state')!='open':return None
-    return {'number':number,'commit':sha,'branch':'refs/heads/'+ref,'draft':value.get('draft') is True,
+    return {'number':number,'commit':sha,'branch':f'refs/pull/{number}/head' if fork else 'refs/heads/'+ref,'fork':fork,'draft':value.get('draft') is True,
             'title':value['title'][:200] if isinstance(value.get('title'),str) else ''}
 
 

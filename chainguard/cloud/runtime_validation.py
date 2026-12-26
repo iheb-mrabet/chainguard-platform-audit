@@ -5,6 +5,7 @@ Never run repository build scripts, dependency installation or model-generated t
 """
 from pathlib import Path, PurePosixPath
 import os
+import re
 import subprocess
 import tempfile
 from uuid import uuid4
@@ -18,7 +19,10 @@ PYTHON_TEST=("import sys,unittest;"
              "sys.path.insert(0,sys.argv[1]);"
              "suite=unittest.defaultTestLoader.discover(sys.argv[1]+'/tests',pattern='test_*.py');"
              "result=unittest.TextTestRunner(stream=sys.stdout,verbosity=1).run(suite);"
-             "sys.exit(0 if result.testsRun>0 and result.wasSuccessful() else 1)")
+             "count=result.testsRun-len(result.skipped)-len(result.expectedFailures);"+
+             "ok=count>0 and result.wasSuccessful();"+
+             "print('CG_TESTS_PASSED='+str(count)) if ok else None;"+
+             "sys.exit(0 if ok else 1)")
 
 
 def command(image,source,name,program,args,workdir='/src'):
@@ -37,8 +41,14 @@ def command(image,source,name,program,args,workdir='/src'):
 def execute(image,root,program,args,workdir='/src'):
     name='cg-validation-'+uuid4().hex
     try:
-        code,_=_run(command(image,root,name,program,args,workdir),45)
-        return 'passed' if code==0 else 'failed'
+        code,stdout,_=_run(command(image,root,name,program,args,workdir),45)
+        if code != 0:return 'failed'
+        if program=='python' and PYTHON_TEST in args:
+            if not re.search(rb'^CG_TESTS_PASSED=[1-9][0-9]*\s*$',stdout,re.M):return 'failed'
+        if program=='node' and '--test' in args:
+            match=re.search(rb'^# pass ([0-9]+)\s*$',stdout,re.M)
+            if not match or int(match.group(1))==0:return 'failed'
+        return 'passed'
     except (OSError,ValueError,TimeoutError,subprocess.SubprocessError):
         return 'unavailable'
     finally:
@@ -99,7 +109,18 @@ def verify_runtime(original,candidate,target,runner=execute):
         return result
 
 
+VALIDATION_CONTRACT = "functional-v2"
+
+
 def runtime_passed(value,lang):
-    if not isinstance(value,dict):return lang=='python' # legacy Python proposals
-    return (value.get('language')==lang and value.get('syntax')=='passed'
-        and value.get('candidate_tests') in ('not_run','passed'))
+    return (isinstance(value,dict) and value.get('language')==lang
+        and value.get('syntax')=='passed' and value.get('baseline_tests')=='passed'
+        and value.get('candidate_tests')=='passed' and value.get('tests_executed') is True)
+
+
+def publishable_proposal(payload):
+    runtime=payload.get('runtime_validation') or {}
+    return (payload.get('validation_contract')==VALIDATION_CONTRACT
+            and payload.get('validation_passed') is True
+            and payload.get('scanner_validation_passed') is True
+            and runtime_passed(runtime,runtime.get('language')))

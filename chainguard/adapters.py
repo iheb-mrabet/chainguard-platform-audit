@@ -6,6 +6,7 @@ from typing import Any
 
 from .model import Finding, ScanEvidence, ScanStatus, Severity
 from .dependencies import manifest_families
+from .detect import semgrep_targets
 
 MAX_REPORT_BYTES = 10 * 1024 * 1024
 MAX_FINDINGS = 50_000
@@ -191,6 +192,16 @@ def load_report(scanner: str, path: Path, source_root: Path | None = None,
                                     "dependency_inventory_missing", 0, 0, families)
         else:
             findings = PARSERS[scanner](data, source_root)
+            if scanner == "semgrep" and integrated:
+                if source_root is None:
+                    raise ReportError("source snapshot required")
+                expected=set(semgrep_targets(source_root))
+                if expected:
+                    paths=_object(data.get("paths", {}))
+                    scanned={_location(p,source_root) for p in _array(paths.get("scanned", []))}
+                    if expected-scanned:
+                        return ScanEvidence(scanner,ScanStatus.INCOMPLETE,tuple(findings),
+                                            diagnostic="semgrep_source_coverage_gap")
     except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
         raise ReportError("unreadable report") from exc
     if len(findings) > MAX_FINDINGS:
