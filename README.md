@@ -144,12 +144,12 @@ line annotations require GitHub App **Checks: Read and write** permission and
 independent: draft AI fix publishing and check annotations. Source checks never
 authorize artifact release or deployment.
 
-### Security assessment contract (scanner policy 0.3.0)
+### Security assessment contract (scanner policy 0.4.0)
 
 Committed paths, including generated/vendor directories, are not silently dropped.
 Limits are explicit and fail closed. Recognized unsupported source languages,
 unreadable source, and missing configured Semgrep targets block policy approval.
-Baseline is limited, conservative pattern/AST analysis; Trivy assesses resolved
+Baseline uses bounded file-local Python return/alias summaries and lexical Node/Go/JavaScript query and import checks; Semgrep adds independent taint rules for SQL, path and command sinks in Python, JS/TS and Go. Neither is whole-program analysis: scope shadowing, reflective calls, framework-specific sources, cross-file flows and arbitrary sanitization remain coverage limits. Parameterized queries are tested as safe controls. Trivy assesses resolved
 package vulnerabilities only. Configuration checks are selected baseline rules,
 not comprehensive IaC analysis. Binary contents and unknown file types have no
 complete code coverage. ALLOW means no blocker in this assessment scope, not
@@ -163,7 +163,10 @@ failed candidates remain previews with publication blocked. The approved isolate
 runtime images and explicit runtime-test opt-in are required. Python unittest
 and JavaScript node:test are supported; other adapters may preview syntax-checked
 fixes but cannot publish without functional-test support. Tests are not proof
-of semantic equivalence, and human review is still mandatory.
+of semantic equivalence, and human review is still mandatory. The finding workbench
+shows recorded detection, proposal, rescan, functional-test and exact-digest approval evidence.
+A published draft PR does not establish a merge; the final link remains unverified.
+GitHub branch protection must be enforced independently (see SECURITY.md).
 
 Run the paired Semgrep rule regression suite with the approved scanner image:
 ```bash

@@ -412,7 +412,7 @@ class CloudStore:
             source=conn.execute('SELECT github_repository_id,github_installation_id FROM cg.scan_jobs WHERE workspace_id=%s AND id=%s',
                                 (workspace,scan_id)).fetchone()
             if not source or accessible.get(source['github_repository_id'])!=source['github_installation_id']:return None
-            return conn.execute("""SELECT id,finding_index,status,proposal,proposal_sha256,pr_url,error,created_at
+            return conn.execute("""SELECT id,finding_index,status,proposal,proposal_sha256,approved_sha256,pr_url,error,created_at
                 FROM cg.remediations WHERE workspace_id=%s AND scan_id=%s ORDER BY created_at DESC""",(workspace,scan_id)).fetchall()
 
     def approve_remediation(self,workspace,scan_id,task_id,proposal_digest,accessible,actor=None):

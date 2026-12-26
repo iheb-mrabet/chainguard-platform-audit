@@ -36,6 +36,7 @@ def literal(node, constants=None, depth=0):
 def checks(tree):
     nodes = list(ast.walk(tree))
     assignments = []
+    returns = []
     aliases = {}
     constants = {}
     for node in nodes:
@@ -50,6 +51,21 @@ def checks(tree):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             assignments.extend((target.id, node.value) for target in targets if isinstance(target, ast.Name))
 
+    # Summarize local function returns, without attributing nested returns to
+    # their enclosing function. This is intentionally file-local and bounded.
+    for fn in nodes:
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        pending = list(fn.body)
+        while pending:
+            child = pending.pop()
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            if isinstance(child, ast.Return) and child.value is not None:
+                returns.append((fn.name, child.value))
+            else:
+                pending.extend(ast.iter_child_nodes(child))
+
     def qualified(node):
         value = name(node)
         first, sep, rest = value.partition(".")
@@ -57,7 +73,7 @@ def checks(tree):
 
     def request_input(node):
         return any(isinstance(n, (ast.Name, ast.Attribute)) and
-                   re.match(r"^(?:request|req)\.(?:args|form|GET|POST|query_params|path_params|values)(?:\.|$)", qualified(n))
+                   re.match(r"^(?:flask\.request|request|req)\.(?:args|form|GET|POST|query_params|path_params|values)(?:\.|$)", qualified(n))
                    for n in ast.walk(node))
 
     def dynamic_sql(node):
@@ -76,20 +92,49 @@ def checks(tree):
             return isinstance(node.op, (ast.Add, ast.Mod)) and literal(node, constants) is None
         return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"format", "format_map"}
 
-    def has_sql(node):
-        return any(isinstance(n, ast.Constant) and isinstance(n.value, str) and SQL.search(n.value)
-                   for n in ast.walk(node))
+    sql_vars, sql_text_vars, tainted = set(), set(), set()
+    sql_functions, sql_text_functions, taint_functions = set(), set(), set()
 
-    sql_vars, tainted = set(), set()
-    for _ in range(16):
-        before = (len(sql_vars), len(tainted))
-        for var, value in assignments:
-            if dynamic_sql(value) and has_sql(value) or isinstance(value, ast.Name) and value.id in sql_vars:
-                sql_vars.add(var)
-            if request_input(value) or any(isinstance(n, ast.Name) and n.id in tainted for n in ast.walk(value)):
-                tainted.add(var)
-        if before == (len(sql_vars), len(tainted)):
+    def summarized(node, variables, functions):
+        return (isinstance(node, ast.Name) and node.id in variables
+                or isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in functions)
+
+    def has_sql(node):
+        return any(
+            isinstance(n, ast.Constant) and isinstance(n.value, str) and SQL.search(n.value)
+            or summarized(n, sql_text_vars, sql_text_functions)
+            for n in ast.walk(node))
+
+    def risky_query(node):
+        return ((dynamic_sql(node) and has_sql(node))
+                or summarized(node, sql_vars, sql_functions))
+
+    def taint(node):
+        return request_input(node) or any(
+            summarized(n, tainted, taint_functions) for n in ast.walk(node))
+
+    # Monotone summaries across aliases and local return values. A cap failure is
+    # incomplete evidence, not a clean scan. Parameter binding at the sink remains safe.
+    for _ in range(32):
+        before = tuple(map(len, (sql_vars, sql_text_vars, tainted, sql_functions,
+                                 sql_text_functions, taint_functions)))
+        for entries, risky, sql_text, sources in (
+            (assignments, sql_vars, sql_text_vars, tainted),
+            (returns, sql_functions, sql_text_functions, taint_functions),
+        ):
+            for var, value in entries:
+                if risky_query(value):
+                    risky.add(var)
+                if has_sql(value):
+                    sql_text.add(var)
+                if taint(value):
+                    sources.add(var)
+        if before == tuple(map(len, (sql_vars, sql_text_vars, tainted, sql_functions,
+                                     sql_text_functions, taint_functions))):
             break
+    else:
+        raise ValueError("Python summary iteration limit")
     # Any assignment of a dangerous callable is itself suspicious, including aliases.
     # Avoid pretending that scope shadowing or reflection is fully resolved.
     findings = set()
@@ -106,11 +151,11 @@ def checks(tree):
                 findings.add(("shell-true", n.lineno))
             if isinstance(n.func, ast.Attribute) and n.func.attr in {"execute", "executemany", "executescript"} and n.args:
                 query = n.args[0]
-                if (dynamic_sql(query) and has_sql(query)) or isinstance(query, ast.Name) and query.id in sql_vars:
+                if risky_query(query) or taint(query):
                     findings.add(("sql-injection", n.lineno))
             if q in {"open", "builtins.open", "Path", "pathlib.Path"} and n.args:
                 arg = n.args[0]
-                if request_input(arg) or any(isinstance(v, ast.Name) and v.id in tainted for v in ast.walk(arg)):
+                if taint(arg):
                     findings.add(("path-traversal", n.lineno))
         if isinstance(n, ast.Subscript) and literal(n.slice, constants) == "__builtins__":
             findings.add(("unsafe-call", n.lineno))

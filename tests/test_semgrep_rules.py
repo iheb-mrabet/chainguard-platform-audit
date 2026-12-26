@@ -21,6 +21,16 @@ CASES = (
     ("cg-python-path-traversal", ".py", 'open(request.args["name"])', 'open("fixed.txt")'),
     ("cg-javascript-dom-xss", ".js", 'target.innerHTML = raw;', 'target.textContent = raw;'),
     ("cg-go-shell-command", ".go", 'package main\nimport "os/exec"\nfunc main(){exec.Command("sh","-c",raw)}', 'package main\nfunc main(){}'),
+    ("cg-python-sql-taint", ".py", 'from flask import request\nx = request.args.get("id")\nq = "SELECT * FROM t WHERE id=" + x\ndb.execute(q)', 'from flask import request\nx = request.args.get("id")\ndb.execute("SELECT * FROM t WHERE id=?", (x,))'),
+    ("cg-python-path-taint", ".py", 'from flask import request\nx = request.args.get("name")\nopen(x)', 'from flask import request\nx = request.args.get("name")\nopen("fixed.txt")'),
+    ("cg-python-command-taint", ".py", 'import os\nx = input()\nos.system("echo " + x)', 'import subprocess\nx = input()\nsubprocess.run(["echo", x], shell=False)'),
+    ("cg-javascript-sql-taint", ".js", 'function handler(req) { const x=req.query.id; const q="SELECT * FROM t WHERE id="+x; db.query(q); }', 'function handler(req) { const x=req.query.id; db.query("SELECT * FROM t WHERE id=?", [x]); }'),
+    ("cg-javascript-path-taint", ".js", 'const fs=require("fs"); function handler(req){ const x=req.params.name; fs.readFile(x, cb); }', 'const fs=require("fs"); function handler(req){ const x=req.params.name; fs.readFile("fixed.txt", cb); }'),
+    ("cg-javascript-command-taint", ".js", 'const cp=require("child_process"); function handler(req){ const x=req.query.cmd; cp.exec("echo "+x); }', 'const cp=require("child_process"); function handler(req){ const x=req.query.cmd; cp.execFile("echo", [x]); }'),
+    ("cg-go-sql-taint", ".go", 'package main\nfunc handler(r *http.Request){ x:=r.URL.Query().Get("id"); q:="SELECT * FROM t WHERE id="+x; db.Query(q) }', 'package main\nfunc handler(r *http.Request){x:=r.URL.Query().Get("id"); db.Query("SELECT * FROM t WHERE id=?", x)}'),
+    ("cg-go-path-taint", ".go", 'package main\nimport "os"\nfunc handler(r *http.Request){ x:=r.FormValue("file"); os.Open(x) }', 'package main\nimport "os"\nfunc handler(r *http.Request){ x:=r.FormValue("file"); os.Open("fixed.txt") }'),
+    ("cg-go-command-taint", ".go", 'package main\nimport "os/exec"\nfunc handler(r *http.Request){ x:=r.FormValue("cmd"); exec.Command("sh","-c","echo "+x) }', 'package main\nimport "os/exec"\nfunc handler(r *http.Request){ x:=r.FormValue("cmd"); exec.Command("echo",x) }'),
+
 )
 
 

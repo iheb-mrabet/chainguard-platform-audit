@@ -42,7 +42,7 @@ def archive(source=SOURCE):
 
 def assessment(findings):
     return {'outcome':'DENY' if findings else 'ALLOW','release_authorized':False,
-        'policy_version':'0.3.0','findings':findings,'scans':[{'scanner':s,'status':'complete','findings':0} for s in sorted(ALL_SCANNERS)]}
+        'policy_version':'0.4.0','findings':findings,'scans':[{'scanner':s,'status':'complete','findings':0} for s in sorted(ALL_SCANNERS)]}
 
 
 class RepairTests(unittest.TestCase):
