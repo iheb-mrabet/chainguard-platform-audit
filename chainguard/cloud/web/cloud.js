@@ -389,6 +389,7 @@ function runtimeProof(proposal){
   const runtime=proposal?.runtime_validation;
   return proposal?.validation_contract==="functional-v2"&&runtime?.syntax==="passed"&&runtime?.baseline_tests==="passed"&&runtime?.candidate_tests==="passed"&&runtime?.tests_executed===true;
 }
+function validDraftUrl(url){return typeof url==="string"&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/.test(url);}
 function proofChain(repair,signed,supported,openFinding,openProposal){
   const proposal=repair?.proposal?.payload;
   const currentContract=proposal?.validation_contract==="functional-v2";
@@ -397,13 +398,14 @@ function proofChain(repair,signed,supported,openFinding,openProposal){
   const failed=repair?.status==="failed"||proposal?.decision==="abstain";
   const rescanned=hasPatch&&currentContract&&proposal.scanner_validation_passed===true;
   const tested=hasPatch&&runtimeProof(proposal);
+  const draftCreated=!!(signed&&approved&&rescanned&&tested&&proposal.validation_passed===true&&repair?.status==="published"&&validDraftUrl(repair.pr_url));
   const stages=[
     ["Detected",signed?"done":"waiting",signed?"Assessment evidence":"Not signed",openFinding],
     ["Fix proposed",hasPatch?"done":failed?"broken":"waiting",hasPatch?"Patch recorded":failed?"No patch":repair?.status==="generating"?"Generating":repair?.status==="queued"?"Queued":supported?"Not requested":"Not automated",repair?openProposal:null],
     ["Rescanned",rescanned?"done":hasPatch&&proposal?.candidate_assessment?"broken":"waiting",rescanned?"Policy passed":hasPatch&&proposal?.candidate_assessment?"Validation blocked":"Not verified",hasPatch?openProposal:null],
     ["Tests passed",tested?"done":hasPatch&&proposal?.runtime_validation&&[proposal.runtime_validation.syntax,proposal.runtime_validation.baseline_tests,proposal.runtime_validation.candidate_tests].includes("failed")?"broken":"waiting",tested?"Both snapshots":hasPatch?"Not passed":"Pending",hasPatch?openProposal:null],
     ["Human approved",approved?"done":"waiting",approved?"Exact patch approved":"Not approved",hasPatch?openProposal:null],
-    ["Merged","waiting",repair?.status==="published"?"Draft PR created · merge unverified":repair?.status==="publish_failed"?"Publication failed":"Not verified",repair?.pr_url?openProposal:null]
+    ["Draft PR created",draftCreated?"done":repair?.status==="publish_failed"?"broken":"waiting",draftCreated?"Recorded on GitHub":repair?.status==="publish_failed"?"Publication failed":repair?.status==="published"?"Unverified proof":repair?.status==="publishing"?"Publishing":"Not created",validDraftUrl(repair?.pr_url)?openProposal:null]
   ];
   const chain=element("ol",undefined,"proof-chain");
   chain.setAttribute("aria-label","Remediation chain of proof");
@@ -414,7 +416,11 @@ function proofChain(repair,signed,supported,openFinding,openProposal){
     content.append(element("span",state==="done"?"✓":state==="broken"?"!":"○","proof-mark"),element("strong",label),element("small",detail));
     step.append(content);chain.append(step);
   }
-  return chain;
+  const evidence=element("div",undefined,"proof-evidence");
+  const heading=element("div",undefined,"proof-heading");
+  heading.append(element("strong","Chain of proof"),element("span",stages.filter(stage=>stage[1]==="done").length+" / "+stages.length+" recorded","proof-count"));
+  evidence.append(heading,chain);
+  return evidence;
 }
 function findingReview(f,actions,observation="",proof=null){
   const rule=String(f.rule||"Unknown rule"),key=rule.replace(/^.*\./,""),dep=f.category==="dependency"||f.scanner==="trivy";
@@ -425,7 +431,12 @@ function findingReview(f,actions,observation="",proof=null){
   const remediation=dep?(f.fixed_version?"Review the advisory and its fixed version(s), update the dependency constraints, regenerate the inventory, test compatibility and reassess.":"Review the advisory and consider removing, replacing or mitigating the affected dependency. Reassess after changes."):guide?.[2]||(f.category==="secret"||f.scanner==="gitleaks"?"Rotate any real credential and remove it from source and history according to your incident process.":"Inspect the flagged location and rule, then validate any fix with tests and a fresh assessment.");
   const card=element("article",undefined,"finding-review");
   const location=(f.file||"Scanner evidence")+(f.line?":"+f.line:"");
-  card.append(entry(title,[observation,location].filter(Boolean).join(" · "),actions),element("p",description,"finding-explanation"));
+  const findingHeader=element("div",undefined,"finding-header"),identity=element("div",undefined,"finding-identity");
+  const path=element("p",[observation,location].filter(Boolean).join(" · "),"finding-path");
+  path.title=location;
+  identity.append(element("h4",title),path);
+  findingHeader.append(identity,actions);
+  card.append(findingHeader,element("p",description,"finding-explanation"));
   const info=element("div",undefined,"finding-details");
   if(dep&&f.advisory_description)info.append(element("p",f.advisory_description,"advisory-description"));
   info.append(metadata([["Rule",rule],["Scanner",f.scanner],["Severity",f.severity],["Location",location],...(dep?[["Package",f.package],["Installed version",f.installed_version],["Fixed version(s)",f.fixed_version||"Not reported"]]:[])]),element("strong","Recommended action"),element("p",remediation,"muted"));
@@ -492,7 +503,11 @@ async function scanDetails(id,focus=false,automatic=false){
       renderScans();stats();
     }
     const head=element("div",undefined,"detail-head"),title=element("div"),actions=element("div",undefined,"actions");
-    title.append(element("h2",scan.full_name),element("p",branch(scan.branch_ref)+" · "+date(scan.completed_at||scan.created_at),"muted"));
+    const branchName=branch(scan.branch_ref),branchLabel=element("span",branchName||"Unknown branch","detail-branch");
+    branchLabel.title=branchName;branchLabel.setAttribute("aria-label","Branch: "+branchName);
+    const branchMeta=element("div",undefined,"detail-meta");
+    branchMeta.append(branchLabel,element("time",date(scan.completed_at||scan.created_at),"detail-date"));
+    title.append(element("h2",scan.full_name),branchMeta);
     const verdict=outcome(scan);
     actions.append(badge(verdict,tone(verdict)),button("Refresh details",()=>scanDetails(id)),button("Close",closeAssessment));
     if(scan.retry_available)actions.append(button("Retry incomplete scan",async()=>{
@@ -527,8 +542,9 @@ async function scanDetails(id,focus=false,automatic=false){
         detail.append(alert);
       }
     }
-    detail.append(disclosure("Technical assessment details",metadata([["GitHub commit",scan.commit_sha],["Source SHA-256",scan.source_sha256],["Job state",scan.status],["GitHub delivery",scan.delivery_state],["Assessment attempt",String(scan.assessment_attempt||1)],["Repository policy",(scan.policy_profile||"standard")+" · revision "+(scan.policy_revision||1)],["GitHub annotations",scan.check_delivery_state||"disabled"],["Trigger",scan.pull_request_number?"Pull request #"+scan.pull_request_number:scan.trigger_type||"—"]])));
+    const technical=disclosure("Technical assessment details",metadata([["GitHub commit",scan.commit_sha],["Source SHA-256",scan.source_sha256],["Job state",scan.status],["GitHub delivery",scan.delivery_state],["Assessment attempt",String(scan.assessment_attempt||1)],["Repository policy",(scan.policy_profile||"standard")+" · revision "+(scan.policy_revision||1)],["GitHub annotations",scan.check_delivery_state||"disabled"],["Trigger",scan.pull_request_number?"Pull request #"+scan.pull_request_number:scan.trigger_type||"—"]]));
     if(!scan.result){
+      detail.append(technical);
       detail.append(element("p",active(scan)?"Assessment "+scan.status+". Results refresh automatically while this detail is open.":"Assessment evidence is unavailable.","muted"));
       if(active(scan))follow(id);
       return;
@@ -540,21 +556,27 @@ async function scanDetails(id,focus=false,automatic=false){
     const summary=block(detail,"Policy decision");reportJump("Policy",summary);
     const rawFindings=scan.result.findings||[],stagesTotal=scan.result.scans||[];
     const completeCount=stagesTotal.filter(stage=>stage.status==="complete").length;
-    const brief=element("div",undefined,"assessment-summary"+(verdict==="DENY"?" assessment-blocked":""));
+    const brief=element("div",undefined,"assessment-summary"+(verdict==="DENY"?" assessment-blocked":"")+(completeCount<6?" assessment-incomplete":""));
     const severityRank=f=>f.category==="secret"?0:({"CRITICAL":0,"UNKNOWN":0,"HIGH":1,"MEDIUM":2,"LOW":3,"INFO":4}[f.severity]??0);
     const blocking=rawFindings.filter(f=>["CRITICAL","HIGH","UNKNOWN"].includes(f.severity)||f.category==="secret").sort((a,b)=>severityRank(a)-severityRank(b))[0];
     const missing=stagesTotal.filter(stage=>stage.status!=="complete").map(stage=>stage.scanner);
     const needsReview=verdict==="DENY"&&blocking;
-    brief.append(element("span",verdict==="ALLOW"?"Policy passed":completeCount<6?"Incomplete evidence":"Policy blocked","decision-kicker"),
+    const decisionCopy=element("div",undefined,"decision-copy");
+    decisionCopy.append(element("span",verdict==="ALLOW"?"Policy passed":completeCount<6?"Incomplete evidence":"Policy blocked","decision-kicker"),
        element("h3",needsReview?findingTitle(blocking):verdict==="ALLOW"?"No blocking findings in scope":completeCount<6?"Required scanner evidence missing":"Review the policy decision","decision-headline"),
        element("p",needsReview?(blocking.file||blocking.package||blocking.scanner)+(blocking.line?":"+blocking.line:""):missing.length?missing.join(" · "):completeCount+" of 6 required scanners completed"),
-       element("p",rawFindings.length+" reported findings · "+completeCount+" / 6 scanners complete","muted"));
-    let firstFinding=null,scanStages=null;
-    if(needsReview)brief.append(button("Review blocking finding",()=>{
-      findingList.revealFinding?.();
+       element("p",needsReview?"Review the highlighted source location and its supporting evidence.":"","decision-context"));
+    const metrics=element("div",undefined,"decision-metrics");
+    for(const [label,value] of [["Findings",String(rawFindings.length)],["Scanners complete",completeCount+" / 6"]]){
+      const metric=element("div",undefined,"decision-metric");metric.append(element("strong",value),element("span",label));metrics.append(metric);
+    }
+    brief.append(decisionCopy,metrics);
+    let firstFinding=null,scanStages=null,revealFinding=()=>{};
+    if(needsReview)decisionCopy.append(button("Review blocking finding",()=>{
+      revealFinding();
       if(firstFinding){firstFinding.hidden=false;firstFinding.scrollIntoView({block:"start"});firstFinding.focus();}
     },true));
-    else if(verdict==="DENY"&&missing.length)brief.append(button("Inspect scanner evidence",()=>scanStages?.scrollIntoView({block:"start"}),true));
+    else if(verdict==="DENY"&&missing.length)decisionCopy.append(button("Inspect scanner evidence",()=>scanStages?.scrollIntoView({block:"start"}),true));
     summary.append(brief);
     if(scan.policy_current===false)summary.append(element("p","Historical policy revision. Reassess before requesting or publishing AI remediation.","muted"));
     const reasons=scan.result.reasons||[];
@@ -564,42 +586,8 @@ async function scanDetails(id,focus=false,automatic=false){
       const link=element("a","Download signed evidence","quiet");
       link.download="assessment-"+id+".json";link.href="/api/scans/"+encodeURIComponent(id)+"/evidence"+(workspaceSelection?"?workspace="+encodeURIComponent(workspaceSelection):"");summary.append(link);
     }
-    const coverage=scan.result.coverage||{};
+    const coverage=scan.result.coverage||{},stages=stagesTotal;
     if(scan.result.policy_version!=="0.4.0")summary.append(element("p","Historical scanner policy. Start a fresh assessment before relying on this result.","muted"));
-    if(Number.isInteger(coverage.files)){
-      const coverageSection=block(detail,"Assessment coverage");reportJump("Coverage",coverageSection);
-      coverageSection.append(element("p","Configuration: selected baseline patterns only. Trivy: resolved package vulnerabilities only. Binary files are not source-analyzed.","muted"));
-      coverageSection.append(element("p",(scan.result.technologies||[]).join(" · ")||"No technology detected"),
-        element("p",coverage.files+" files · "+coverage.code_files+" code files · "+coverage.binary_files+" binary files","muted"),
-        element("p",scan.result.scope||"Configured scanner rules","muted"));
-      if(coverage.language_inventory?.length){
-        for(const item of coverage.language_inventory)coverageSection.append(entry(item.language,item.files+" recognized files · "+item.sast_rules));
-        coverageSection.append(element("p","Technology detection is not proof of comprehensive SAST or dependency coverage.","muted"));
-      }
-      if(coverage.scanner_plan?.sast_gaps?.length)coverageSection.append(element("p","Language-specific SAST gap: "+coverage.scanner_plan.sast_gaps.join(", ")+". The assessment cannot pass with an unassessed recognized source language.","muted"));
-      if(coverage.dependency_vulnerability_database)coverageSection.append(element("p","Trivy report received; dependency coverage not independently attested.","muted"));
-    }
-    const stages=scan.result.scans||[];
-    if(stages.length){const section=block(detail,"Scan stages");scanStages=section;reportJump("Scanners",section);for(const stage of stages){
-      const description=[String(stage.findings??0)+" findings",Number.isInteger(stage.packages)?stage.packages+" packages across "+stage.package_targets+" inventory targets":"",Object.hasOwn(scannerDiagnostics,stage.diagnostic)?scannerDiagnostics[stage.diagnostic]:""].filter(Boolean).join(" · ");
-      section.append(entry(stage.scanner,description,badge(stage.status,tone(stage.status))));
-    }}
-    if(scan.result.dependency_resolution){
-      reportJump("Dependencies",renderResolution(detail,scan.result.dependency_resolution,id));
-    }
-    const risk=scan.result.risk_summary;
-    if(risk?.groups_total){
-      const section=block(detail,"Prioritized review");
-      section.append(element("p",risk.groups_total+" evidence groups · ranked by reported severity, available fix and scanner corroboration. Grouping does not prove exploitability or duplicate vulnerabilities.","muted"));
-      for(const group of risk.groups.slice(0,8)){
-        const label=group.package||group.file||group.rules[0],actions=element("div",undefined,"actions");
-        actions.append(badge(group.severity,tone(group.severity)));
-        if(group.scanners.length>1)actions.append(badge(group.scanners.length+" scanners","pending"));
-        if(group.reported_fix_available)actions.append(badge("Fix version reported","good"));
-        section.append(entry(label,[group.line?"Line "+group.line:"",group.rules.join(", "),group.finding_indexes.length+" findings"].filter(Boolean).join(" · "),actions));
-      }
-      if(risk.groups_total>8)section.append(element("p","All individual findings remain in the signed evidence below.","muted"));
-    }
     const base="/api/scans/"+encodeURIComponent(id)+"/remediations";
     // Evidence and findings remain inspectable even when the optional AI endpoint fails.
     let repairs={enabled:false,proposals:[]},repairError=false;
@@ -622,7 +610,10 @@ async function scanDetails(id,focus=false,automatic=false){
       }
       select.setAttribute("aria-label","Severity");select.value=findingFilter.severity;queryLabel.append(query);severityLabel.append(select);filters.append(queryLabel,severityLabel);
       const count=element("p",undefined,"muted"),emptyState=element("p","No findings match the selected filters.","empty");
-      findingSection.append(filters,count,findingList,emptyState);
+      const filterPanel=disclosure("Filter findings",filters,count);
+      filterPanel.className="report-disclosure finding-filter";
+      filterPanel.open=!!findingFilter.query||findingFilter.severity!=="all";
+      findingSection.append(filterPanel,findingList,emptyState);
       const filter=()=>{
         findingFilter.query=query.value;findingFilter.severity=select.value||"all";
         const term=query.value.trim().toLowerCase();let shown=0;
@@ -634,7 +625,7 @@ async function scanDetails(id,focus=false,automatic=false){
       };
       query.addEventListener("input",filter);select.addEventListener("change",filter);
       findingList.refreshFilter=filter;
-      findingList.revealFinding=()=>{query.value="";select.value="all";filter();};
+      revealFinding=()=>{query.value="";select.value="all";filter();};
     }
     const proofSections=new Map();
     for(const [index,finding] of ordered.slice(0,200)){
@@ -654,7 +645,7 @@ async function scanDetails(id,focus=false,automatic=false){
       const row=findingReview(finding,findingActions,"",openFinding=>proofChain(linked,!!scan.result.signed_evidence,supported,openFinding,()=>{
         const section=proofSections.get(linked?.id);if(section){section.scrollIntoView({block:"start"});section.focus();}
       }));
-      row.tabIndex=-1;if(finding===blocking)firstFinding=row;findingList.append(row);findingRows.push([finding,row]);
+      row.tabIndex=-1;if(finding===blocking){firstFinding=row;row.className+=" finding-priority";}findingList.append(row);findingRows.push([finding,row]);
     }
     findingList.refreshFilter?.();
     if(findings.length>200)findingSection.append(element("p","Showing first 200 findings. Full signed evidence is available in the assessment."));
@@ -690,11 +681,46 @@ async function scanDetails(id,focus=false,automatic=false){
           }
         },true));
       }else if(repair.status==="review")section.append(element("p",runtimeVerified?"Draft PR publication disabled by the operator.":"Fresh scanner and functional-test validation required."));
-      if(repair.pr_url&&/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[0-9]+$/.test(repair.pr_url)){
+      if(validDraftUrl(repair.pr_url)){
         const link=element("a","Review draft on GitHub","quiet");link.href=repair.pr_url;section.append(link);
       }
       ai.append(section);
     }
+    {
+      const coverageSection=block(detail,"Assessment coverage");reportJump("Coverage",coverageSection);
+      coverageSection.append(element("p","SAST scope: bounded baseline analysis and configured Semgrep rules. Data flows across class methods, functions or files may be missed. No CodeQL evidence is collected.","coverage-limit"));
+      coverageSection.append(element("p","Configuration: selected baseline patterns only. Trivy: resolved package vulnerabilities only. Binary files are not source-analyzed.","muted"));
+      coverageSection.append(element("p",(scan.result.technologies||[]).join(" · ")||"No technology detected"),
+        element("p",Number.isInteger(coverage.files)?coverage.files+" files · "+coverage.code_files+" code files · "+coverage.binary_files+" binary files":"File inventory unavailable for this assessment.","muted"),
+        element("p",scan.result.scope||"Configured scanner rules","muted"));
+      if(coverage.language_inventory?.length){
+        for(const item of coverage.language_inventory)coverageSection.append(entry(item.language,item.files+" recognized files · "+item.sast_rules));
+        coverageSection.append(element("p","Technology detection is not proof of comprehensive SAST or dependency coverage.","muted"));
+      }
+      if(coverage.scanner_plan?.sast_gaps?.length)coverageSection.append(element("p","Language-specific SAST gap: "+coverage.scanner_plan.sast_gaps.join(", ")+". The assessment cannot pass with an unassessed recognized source language.","muted"));
+      if(coverage.dependency_vulnerability_database)coverageSection.append(element("p","Trivy report received; dependency coverage not independently attested.","muted"));
+    }
+    if(stages.length){const section=block(detail,"Scan stages");scanStages=section;reportJump("Scanners",section);for(const stage of stages){
+      const description=[String(stage.findings??0)+" findings",Number.isInteger(stage.packages)?stage.packages+" packages across "+stage.package_targets+" inventory targets":"",Object.hasOwn(scannerDiagnostics,stage.diagnostic)?scannerDiagnostics[stage.diagnostic]:""].filter(Boolean).join(" · ");
+      section.append(entry(stage.scanner,description,badge(stage.status,tone(stage.status))));
+    }}
+    if(scan.result.dependency_resolution){
+      reportJump("Dependencies",renderResolution(detail,scan.result.dependency_resolution,id));
+    }
+    const risk=scan.result.risk_summary;
+    if(risk?.groups_total){
+      const section=block(detail,"Prioritized review");reportJump("Priorities",section);
+      section.append(element("p",risk.groups_total+" evidence groups · ranked by reported severity, available fix and scanner corroboration. Grouping does not prove exploitability or duplicate vulnerabilities.","muted"));
+      for(const group of risk.groups.slice(0,8)){
+        const label=group.package||group.file||group.rules[0],actions=element("div",undefined,"actions");
+        actions.append(badge(group.severity,tone(group.severity)));
+        if(group.scanners.length>1)actions.append(badge(group.scanners.length+" scanners","pending"));
+        if(group.reported_fix_available)actions.append(badge("Fix version reported","good"));
+        section.append(entry(label,[group.line?"Line "+group.line:"",group.rules.join(", "),group.finding_indexes.length+" findings"].filter(Boolean).join(" · "),actions));
+      }
+      if(risk.groups_total>8)section.append(element("p","All individual findings remain in the signed assessment evidence.","muted"));
+    }
+    detail.append(technical);
     if(repairs.proposals.some(repairActive)||["waiting","pending"].includes(scan.delivery_state)){
       ai.append(element("p","Active work is refreshed automatically while this assessment is open.","muted"));
       follow(id);

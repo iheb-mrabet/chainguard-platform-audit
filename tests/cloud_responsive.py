@@ -90,7 +90,7 @@ def verify_layout(page, label):
         const issues = [];
         if (document.documentElement.scrollWidth > viewport + 2)
           issues.push('document horizontal overflow: ' + document.documentElement.scrollWidth + ' > ' + viewport);
-        const selectors = '.panel, .entry, .entry-label, .actions, .button, .quiet, input:not([type=checkbox]), select, .repo-tools, .filters, .repository-name, .sidebar nav button, .detail-head, .meta, .meta dd, .repair pre';
+        const selectors = '.panel, .entry, .entry-label, .actions, .button, .quiet, input:not([type=checkbox]), select, .repo-tools, .filters, .repository-name, .sidebar nav button, .detail-head, .detail-branch, .decision-metrics, .finding-header, .proof-evidence, .proof-link, .meta, .meta dd, .repair pre';
         for (const node of document.querySelectorAll(selectors)) {
           if (!node.getClientRects().length) continue;
           const box = node.getBoundingClientRect();
@@ -233,6 +233,11 @@ def run():
         expect(page.locator(".proof-chain .proof-done")).to_have_count(4)
         page.locator(".report-nav").get_by_role("button",name="Findings",exact=True).click()
         expect(page.locator("#scan-detail h3").filter(has_text="Findings")).to_be_visible()
+        assert page.locator(".detail-branch").get_attribute("title") == LONG_BRANCH.removeprefix("refs/heads/")
+        assert page.locator(".detail-branch").evaluate("(e) => e.scrollWidth > e.clientWidth")
+        assert page.locator("#scan-detail > .detail-block > h3").all_text_contents()[:3] == ["Policy decision", "Findings (1)", "AI remediation"]
+        assert not page.locator(".finding-filter").evaluate("(e) => e.open")
+        page.locator(".finding-filter summary").click()
         page.get_by_label("Search findings",exact=True).fill("unmatched")
         expect(page.locator("#scan-detail")).to_contain_text("No findings match the selected filters.")
         page.get_by_label("Search findings",exact=True).fill("")

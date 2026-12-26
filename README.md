@@ -149,7 +149,7 @@ authorize artifact release or deployment.
 Committed paths, including generated/vendor directories, are not silently dropped.
 Limits are explicit and fail closed. Recognized unsupported source languages,
 unreadable source, and missing configured Semgrep targets block policy approval.
-Baseline uses bounded file-local Python return/alias summaries and lexical Node/Go/JavaScript query and import checks; Semgrep adds independent taint rules for SQL, path and command sinks in Python, JS/TS and Go. Neither is whole-program analysis: scope shadowing, reflective calls, framework-specific sources, cross-file flows and arbitrary sanitization remain coverage limits. Parameterized queries are tested as safe controls. Trivy assesses resolved
+Baseline uses bounded file-local Python return/alias summaries and lexical Node/Go/JavaScript query and import checks; Semgrep adds independent taint rules for SQL, path and command sinks in Python, JS/TS and Go. Neither is whole-program analysis: scope shadowing, reflective calls, framework-specific sources, cross-method and cross-file flows and arbitrary sanitization remain coverage limits. See the [synthetic SQL-flow benchmark](docs/sast-benchmark.md) for measured misses, safe controls and an independent CodeQL comparison protocol. Parameterized queries are tested as safe controls. Trivy assesses resolved
 package vulnerabilities only. Configuration checks are selected baseline rules,
 not comprehensive IaC analysis. Binary contents and unknown file types have no
 complete code coverage. ALLOW means no blocker in this assessment scope, not

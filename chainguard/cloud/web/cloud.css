@@ -470,33 +470,80 @@ footer span:first-child { color:var(--text); font-weight:650; }
 .next-action-copy { min-width:0; }
 .next-action h2 { font-size:clamp(20px,2.4vw,27px); margin:4px 0; overflow-wrap:anywhere; }
 .next-action p { margin:0; overflow-wrap:anywhere; }
-.decision-kicker { color:var(--muted); font-size:11px; font-weight:700; letter-spacing:.075em; text-transform:uppercase; }
-.assessment-summary { padding:18px 20px; background:var(--panel); border:1px solid var(--border); border-left:4px solid var(--success); }
+/* The dossier has one visual narrative: decision, finding, verification, supporting evidence. */
+.detail-head { align-items:flex-start; gap:14px; }
+.detail-head h2 { font-size:clamp(17px,2vw,24px); letter-spacing:-.035em; line-height:1.2; margin:0 0 8px; overflow-wrap:anywhere; }
+.detail-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; min-width:0; }
+.detail-branch { display:inline-block; min-width:0; max-width:min(100%,26ch); padding:3px 7px; background:var(--surface); border:1px solid var(--border); color:var(--text); font:11px/1.5 var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.detail-date { color:var(--muted); font-size:11px; }
+.report-nav { gap:3px 6px; margin-bottom:8px; }
+.report-link { min-height:32px; border-bottom:2px solid transparent; }
+.report-link:hover,.report-link:focus-visible { border-bottom-color:var(--accent); text-decoration:none; }
+.decision-kicker { color:var(--success); font-size:11px; font-weight:750; letter-spacing:.075em; text-transform:uppercase; }
+.assessment-summary { display:grid; grid-template-columns:minmax(0,1fr) max-content; align-items:stretch; gap:20px; padding:20px; background:var(--panel); border:1px solid var(--border); border-left:4px solid var(--success); margin:9px 0 12px; }
 .assessment-summary.assessment-blocked { border-left-color:var(--danger); }
 .assessment-blocked .decision-kicker { color:var(--danger); }
-.decision-headline { font-family:Georgia,serif; font-size:clamp(21px,2.6vw,32px); line-height:1.15; font-weight:500; margin:7px 0; overflow-wrap:anywhere; }
+.assessment-summary.assessment-incomplete { border-left-color:var(--warning); }
+.assessment-incomplete .decision-kicker { color:var(--warning); }
+.decision-copy { min-width:0; }
+.decision-headline { font-family:Georgia,serif; font-size:clamp(22px,2.4vw,32px); line-height:1.14; font-weight:500; margin:7px 0; overflow-wrap:anywhere; }
+.decision-copy p { margin:6px 0; overflow-wrap:anywhere; }
+.decision-context { color:var(--muted); line-height:1.5; }
+.decision-context:empty { display:none; }
+.decision-metrics { display:grid; align-content:center; gap:12px; padding-left:19px; border-left:1px solid var(--border); }
+.decision-metric { display:flex; flex-direction:column; gap:3px; }
+.decision-metric strong { font:500 24px/1.1 Georgia,serif; font-variant-numeric:tabular-nums; }
+.decision-metric span { font-size:11px; color:var(--muted); }
 .assessment-summary .button { margin-top:12px; }
-.proof-chain { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0; list-style:none; margin:18px 0 10px; padding:0; border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+.finding-filter { margin:8px 0 12px; border-top:0; padding:0; }
+.finding-filter > summary { width:fit-content; padding:6px 9px; border:1px solid var(--border); background:var(--surface); border-radius:3px; }
+.finding-filter .filters { margin:12px 0 4px; }
+.finding-filter p { margin:6px 0; }
+.finding-review { padding:17px 0 12px; border-top:1px solid var(--border); }
+.finding-review.finding-priority { border-top:3px solid var(--danger); padding:16px 13px 10px; background:var(--surface); }
+.finding-header { display:flex; flex-wrap:wrap; align-items:flex-start; gap:10px 14px; }
+.finding-identity { flex:1 1 190px; min-width:0; }
+.finding-identity h4 { margin:0; font-size:16px; font-weight:690; letter-spacing:-.015em; line-height:1.35; overflow-wrap:anywhere; }
+.finding-path { font:11px/1.5 var(--mono) !important; color:var(--muted); margin:5px 0 0; overflow-wrap:anywhere; }
+.finding-header .actions { justify-content:flex-start; }
+.finding-explanation { margin:10px 0 12px; line-height:1.6; }
+.proof-evidence { min-width:0; margin:14px 0 10px; background:var(--panel); border:1px solid var(--border); }
+.proof-heading { padding:10px 12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px 12px; border-bottom:1px solid var(--border); }
+.proof-heading strong { font-size:12px; font-weight:700; }
+.proof-count { font:11px/1.5 var(--mono); color:var(--muted); }
+.proof-chain { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:0; list-style:none; margin:0; padding:0 6px; }
 .proof-step { min-width:0; position:relative; padding:0; }
-.proof-step:not(:last-child)::after { content:""; position:absolute; top:24px; left:calc(50% + 15px); right:calc(-50% + 15px); border-top:1px dashed var(--border); pointer-events:none; }
+.proof-step:not(:last-child)::after { content:""; position:absolute; top:26px; left:calc(50% + 15px); right:calc(-50% + 15px); border-top:1px dashed var(--border); pointer-events:none; }
 .proof-step.proof-done:has(+ .proof-done)::after { border-top:2px solid var(--success); }
 .proof-step.proof-broken:not(:last-child)::after { border-top:2px dashed var(--danger); }
-.proof-link { display:flex; flex-direction:column; justify-content:start; align-items:center; text-align:center; gap:5px; width:100%; min-width:0; height:100%; padding:11px 5px 12px; border:0; border-radius:0; background:transparent; color:var(--text); white-space:normal; }
+.proof-link { display:flex; flex-direction:column; justify-content:start; align-items:center; text-align:center; gap:5px; width:100%; min-width:0; height:100%; padding:13px 5px 14px; border:0; border-radius:0; background:transparent; color:var(--text); white-space:normal; }
 button.proof-link:hover { background:var(--surface); }
 .proof-mark { width:26px; height:26px; display:grid; place-items:center; border-radius:50%; border:1px solid var(--border); background:var(--panel); color:var(--muted); font-weight:700; position:relative; z-index:1; transition:background .22s ease,color .22s ease; }
 .proof-done .proof-mark { color:var(--success); border-color:var(--success); background:var(--good-bg); }
 .proof-broken .proof-mark { color:var(--danger); border-color:var(--danger); background:var(--bad-bg); }
 .proof-link strong { font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
 .proof-link small { color:var(--muted); font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
-@media(max-width:850px) {
-  .proof-chain { grid-template-columns:repeat(3,minmax(0,1fr)); row-gap:6px; }
-  .proof-step:nth-child(3)::after { display:none; }
+.coverage-limit { border-left:3px solid var(--accent); padding:9px 12px; background:var(--surface); line-height:1.6; }
+@container panel (max-width:620px) {
+  .proof-chain { grid-template-columns:minmax(0,1fr); padding:6px 8px; }
+  .proof-step:not(:last-child)::after { top:27px; bottom:-9px; left:24px; right:auto; border-top:0; border-left:1px dashed var(--border); }
+  .proof-step.proof-done:has(+ .proof-done)::after { border-top:0; border-left:2px solid var(--success); }
+  .proof-step.proof-broken:not(:last-child)::after { border-top:0; border-left:2px dashed var(--danger); }
+  .proof-link { display:grid; grid-template-columns:26px minmax(0,1fr); grid-template-rows:auto auto; column-gap:10px; row-gap:1px; padding:7px 11px; text-align:left; justify-items:start; }
+  .proof-mark { grid-row:1 / 3; }
+  .proof-link strong,.proof-link small { grid-column:2; }
+}
+@container panel (max-width:400px) {
+  .assessment-summary { grid-template-columns:minmax(0,1fr); gap:13px; padding:13px; }
+  .decision-metrics { border-left:0; border-top:1px solid var(--border); padding:12px 0 0; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .finding-review.finding-priority { padding-inline:8px; }
+  .detail-branch { max-width:min(100%,20ch); }
+}
+@media(max-width:600px) {
+  .report-link { min-height:44px; }
+  .proof-link { min-height:44px; }
 }
 @media(max-width:510px) {
   .next-action { align-items:stretch; flex-direction:column; padding:16px; gap:12px; }
-  .proof-chain { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .proof-step:nth-child(3)::after { display:block; }
-  .proof-step:nth-child(even)::after { display:none; }
-  .proof-link { padding:10px 4px; }
 }
 @media(prefers-reduced-motion:reduce) { .proof-mark { transition:none; } }
