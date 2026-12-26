@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f2ee">
+  <title>ChainGuard Cloud</title>
+  <link rel="stylesheet" href="/assets/cloud.css">
+  <script defer src="/assets/cloud.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside id="sidebar" hidden class="sidebar">
+      <div class="sidebar-head"><div class="brand"><span class="mark" aria-hidden="true"><i></i></span><strong>ChainGuard<span class="brand-dot">.</span></strong></div><button id="nav-toggle" class="quiet" type="button" aria-expanded="false" aria-controls="workspace-nav">Menu</button></div>
+      <nav id="workspace-nav" aria-label="Workspace navigation">
+        <p class="nav-label">Workspace</p>
+        <div class="workspace-picker"><label for="workspace-picker" class="sr-only">Switch workspace</label><select id="workspace-picker" aria-label="Switch workspace"><option value="">Personal workspace</option></select></div>
+        <button data-view="overview" aria-current="page"><span class="nav-glyph" aria-hidden="true"></span>Overview</button>
+        <button data-view="repositories"><span class="nav-glyph" aria-hidden="true"></span>Repositories</button>
+        <button data-view="assessments"><span class="nav-glyph" aria-hidden="true"></span>Assessments</button>
+        <button data-view="vulnerabilities"><span class="nav-glyph" aria-hidden="true"></span>Vulnerabilities</button>
+        <p class="nav-label nav-section">Administration</p>
+        <button data-view="activity"><span class="nav-glyph" aria-hidden="true"></span>Activity</button>
+        <button data-view="teams"><span class="nav-glyph" aria-hidden="true"></span>Teams &amp; access</button>
+      </nav>
+      <div class="sidebar-bottom"><span class="workspace-dot"></span><div><span id="active-workspace-name">Personal workspace</span><small id="active-workspace-role">Owner</small></div></div>
+    </aside>
+    <div class="content">
+      <header class="topbar">
+        <div class="brand" id="public-brand"><span class="mark" aria-hidden="true"><i></i></span><strong>ChainGuard<span class="brand-dot">.</span></strong></div>
+        <div id="breadcrumb" hidden>Workspace <span>/</span> <strong id="view-name">Overview</strong></div>
+        <div class="top-tools"><button id="theme-toggle" class="quiet theme-toggle" type="button" aria-label="Switch to light theme">Light theme</button><button id="quick-open" class="quiet quick-open" type="button" hidden aria-haspopup="dialog"><span class="search-icon" aria-hidden="true"></span><span>Search</span><kbd>Ctrl K</kbd></button></div>
+        <details id="account" hidden><summary aria-label="Account options"><span class="avatar" aria-hidden="true" id="avatar"></span><span id="identity"></span><span class="account-chevron" aria-hidden="true">⌄</span></summary><div class="account-menu"><button id="github-link" class="quiet" hidden>Connect GitHub</button><button id="google-link" class="quiet" hidden>Link Google</button><button id="logout" class="quiet">Sign out</button></div></details>
+      </header>
+      <main id="main">
+        <section id="login" hidden class="login-panel">
+          <span class="mark large" aria-hidden="true"><i></i></span>
+          <h1>Secure your software supply chain.</h1>
+          <p>Connect GitHub, assess your repositories and review verified security fixes in one workspace.</p>
+          <a class="button" href="/auth/github">Continue with GitHub</a>
+          <a class="quiet" id="google-login" href="/auth/google" hidden>Continue with Google</a>
+        </section>
+        <p id="status" role="status" aria-live="polite"></p>
+        <a id="personal-fallback" class="quiet" href="/" hidden>Return to personal workspace</a>
+        <section id="workspace" hidden>
+          <div class="heading">
+            <div><h1 id="page-title">Security overview</h1><p id="page-description" class="muted">Track assessments and repository security decisions.</p></div>
+            <div class="actions heading-actions"><span id="last-refresh" class="freshness" aria-live="polite"></span><button id="refresh" class="quiet">Refresh</button><button id="new-scan" class="button" data-jump="repositories" hidden>New assessment <span aria-hidden="true">+</span></button><a id="install" class="button" target="_blank" rel="noopener noreferrer" hidden>Install GitHub App</a></div>
+          </div>
+          <div id="view-overview">
+            <div class="overview-grid">
+              <section class="panel coverage-panel">
+                <div class="section-title"><div><h2>Repository evidence</h2><p class="muted">Current policy · default branches</p></div><button class="quiet" data-jump="repositories">Repositories <span aria-hidden="true">↗</span></button></div>
+                <div id="coverage-overview" class="coverage-content" aria-live="polite"><p class="muted">Loading repository evidence…</p></div>
+                <p class="coverage-note">Complete evidence means required scanners finished. It is not a deployment approval.</p>
+              </section>
+              <section class="panel severity-panel">
+                <div class="section-title"><div><h2>Observed findings</h2><p class="muted">Latest default-branch evidence</p></div><button class="quiet" data-jump="vulnerabilities">Explore <span aria-hidden="true">↗</span></button></div>
+                <div id="posture-summary" aria-live="polite"></div>
+              </section>
+            </div>
+            <section class="activity-ledger" aria-label="Assessment activity">
+              <div class="ledger-heading"><div><h2>Assessment activity</h2><p class="muted">Most recent accessible assessments · up to 100</p></div><button class="quiet" data-jump="assessments">All assessments <span aria-hidden="true">↗</span></button></div>
+              <div class="metrics" aria-label="Workspace metrics">
+                <button type="button" class="metric" data-metric="repos"><span>Repositories</span><strong id="metric-repos">—</strong><small>Connected</small></button>
+                <button type="button" class="metric" data-metric="allow"><span>Passed</span><strong id="metric-allow" class="good-text">—</strong><small>Policy allowed</small></button>
+                <button type="button" class="metric" data-metric="deny"><span>Denied</span><strong id="metric-deny" class="bad-text">—</strong><small>Policy denied</small></button>
+                <button type="button" class="metric" data-metric="active"><span>In progress</span><strong id="metric-active">—</strong><small>Queued / running</small></button>
+              </div>
+              <div id="assessment-sequence" class="sequence" aria-label="Recent assessment sequence"></div>
+            </section>
+            <div class="worklist-grid">
+              <section class="panel worklist"><div class="section-title"><div><h2>Needs attention</h2><p class="muted">Findings or incomplete evidence, ranked by severity</p></div><button class="quiet" data-jump="vulnerabilities">View all <span aria-hidden="true">↗</span></button></div><div id="posture-rank" class="entries"></div></section>
+              <section class="panel worklist"><div class="section-title"><div><h2>Recent assessments</h2><p class="muted">Latest five jobs</p></div><button class="quiet" data-jump="assessments">History <span aria-hidden="true">↗</span></button></div><div id="recent" class="entries"></div></section>
+            </div>
+          </div>
+          <div id="view-repositories" hidden>
+            <details id="repository-onboarding" class="enrollment" hidden>
+              <summary><span><strong>Connect repositories</strong><small>Authorize and select GitHub repositories to monitor.</small></span><span id="available-count" class="muted"></span><span class="disclosure" aria-hidden="true">+</span></summary>
+              <div class="enrollment-body">
+            <section id="repository-setup" class="panel setup-panel">
+              <div class="section-title"><div><h2>Connect GitHub repositories</h2><p class="muted">Choose which repositories ChainGuard assesses. Access is controlled by your GitHub App installation.</p></div></div>
+              <ol class="setup-steps" aria-label="Connection steps">
+                <li><span class="step-number">1</span><div><strong>GitHub account</strong><small id="github-connection">Checking authorization…</small></div></li>
+                <li><span class="step-number">2</span><div><strong>App access</strong><small>Grant access to selected repositories on GitHub</small></div></li>
+                <li><span class="step-number">3</span><div><strong>Select repositories</strong><small>Choose the repositories to monitor below</small></div></li>
+              </ol>
+              <div class="actions setup-actions"><button id="setup-github" class="button" hidden>Connect GitHub</button><a id="setup-install" class="quiet" target="_blank" rel="noopener noreferrer" hidden>Manage GitHub App access</a><button id="setup-refresh" class="quiet">Refresh repository access</button></div>
+            </section>
+            <section id="repository-selection" class="panel"><div class="section-title"><div><h2>Select repositories</h2><p class="muted">Only repositories you administer and that the GitHub App can access are listed.</p></div></div>
+              <div class="filters"><label>Search repositories<input id="repo-search" type="search" placeholder="Owner or repository name"></label><button id="select-visible" class="quiet">Select visible</button><button id="clear-selection" class="quiet">Clear selection</button></div>
+              <div id="available" class="entries"></div>
+              <div class="selection-footer"><div><label class="check-label"><input id="auto-pr" type="checkbox" checked> Automatically assess new and updated pull requests</label><p class="muted">Same-repository open pull requests only. You can change this setting later.</p></div><button id="connect-selected" class="button" disabled>Connect selected (0)</button></div>
+            </section>
+              </div>
+            </details>
+            <section class="panel"><div class="section-title"><div><h2>Connected repositories</h2><p class="muted">Enable automatic pull-request and default-branch assessments, or start a manual scan.</p></div></div><div class="repo-tools"><label>Search connected repositories<input id="connected-search" type="search" placeholder="Repository name"></label><label>Automatic PR scans<select id="connected-filter"><option value="all">All repositories</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option><option value="unavailable">Access unavailable</option></select></label></div><div id="connected" class="entries"></div><div class="repo-pagination"><span id="connected-count" class="muted" aria-live="polite"></span><div class="actions"><button id="connected-prev" class="quiet" type="button">Previous</button><button id="connected-next" class="quiet" type="button">Next</button></div></div></section>
+            <section id="policy-panel" class="panel detail" hidden tabindex="-1" aria-label="Repository policy"></section>
+            <section id="pull-request-panel" class="panel detail" hidden tabindex="-1" aria-label="Repository pull requests"></section>
+            <div class="notice"><div><strong>Enforce security checks on GitHub</strong><p>Require the <code>chainguard/cloud-source-assessment</code> status in your branch ruleset to block unsafe merges. ChainGuard reports the commit verdict; repository rules enforce it.</p><p id="github-checks-state"></p></div></div>
+          </div>
+          <div id="view-assessments" hidden>
+            <section id="assessment-history" class="panel" tabindex="-1" aria-label="Assessment history">
+              <div class="section-title"><div><h2>Assessment history</h2><p class="muted">Up to 100 recent, accessible jobs</p></div><button id="refresh-scans" class="quiet">Refresh</button></div>
+              <div class="filters"><label>Search<input id="scan-search" type="search" placeholder="Repository, commit or branch"></label><label>Outcome<select id="scan-filter"><option value="all">All outcomes</option><option value="ALLOW">Passed</option><option value="DENY">Denied</option><option value="active">In progress</option><option value="other">Other</option></select></label></div>
+              <div id="scans" class="entries"></div>
+              <div class="repo-pagination"><span id="scan-count" class="muted" aria-live="polite"></span><div class="actions"><button id="scan-prev" class="quiet" type="button">Previous</button><button id="scan-next" class="quiet" type="button">Next</button></div></div>
+            </section>
+            <section id="scan-detail" class="panel detail" hidden aria-label="Assessment details" tabindex="-1"></section>
+          </div>
+          <div id="view-vulnerabilities" hidden>
+            <section class="panel"><div class="section-title"><div><h2>Repository security posture</h2><p class="muted">Latest default-branch assessments under the current policy, not live deployment status.</p></div><button id="refresh-posture" class="quiet">Refresh</button></div>
+              <div class="filters"><label>Search repositories<input type="search" id="posture-search" placeholder="Repository name"></label><label>Evidence<select id="posture-filter"><option value="all">All repositories</option><option value="complete">Complete</option><option value="incomplete">Incomplete</option><option value="not_assessed">Not assessed</option><option value="active">In progress</option></select></label></div>
+              <div id="posture-rows" class="entries"></div><div class="repo-pagination"><span id="posture-count" class="muted" aria-live="polite"></span><div class="actions"><button id="posture-prev" class="quiet">Previous</button><button id="posture-next" class="quiet">Next</button></div></div>
+            </section>
+            <section id="vulnerability-detail" class="panel detail" tabindex="-1" hidden aria-label="Repository vulnerability history"></section>
+          </div>
+          <div id="view-teams" hidden>
+            <div class="notice"><div><strong>Workspace access</strong><p id="team-role-description">Personal workspace. Create or join a shared workspace to collaborate.</p></div></div>
+            <section id="team-panel" class="panel" hidden>
+              <div class="section-title"><div><h2 id="team-members-title">Members</h2><p class="muted">Repository access is always verified against each member's GitHub account.</p></div><button id="refresh-team" class="quiet">Refresh</button></div>
+              <div id="team-members" class="entries"></div>
+              <div id="team-manage" hidden>
+                <h3>Invite a member</h3>
+                <div class="filters"><label>GitHub username<input id="invite-login" type="text" maxlength="39" autocomplete="off" placeholder="github-username"></label><label>Role<select id="invite-role"><option value="viewer">Viewer · read reports</option><option value="analyst">Analyst · read and scan</option><option value="admin">Admin · manage repositories and AI</option></select></label><button id="invite-member" class="button">Create invitation</button></div>
+                <div id="invitation-result" class="notice" hidden><div><strong>One-time invitation code</strong><p id="invitation-description"></p><label>Invitation code<input id="invitation-code" type="text" readonly autocomplete="off"></label><button id="copy-invite" class="quiet">Copy code</button></div></div>
+                <h3>Pending invitations</h3><div id="team-invitations" class="entries"></div>
+              </div>
+            </section>
+            <div class="posture-grid">
+              <section class="panel"><h2>Create a team workspace</h2><p class="muted">Separate repository enrollment, security policies, and member roles. Existing personal assessments stay in your personal workspace.</p><label>Workspace name<input id="new-team-name" type="text" maxlength="100" placeholder="Engineering security"></label><button id="create-team" class="button">Create workspace</button></section>
+              <section class="panel"><h2>Join a team</h2><p class="muted">Paste an invitation code issued for your linked GitHub account. Codes expire after 24 hours.</p><label>Invitation code<input id="join-code" type="password" maxlength="100" autocomplete="off"></label><button id="join-team" class="button">Join workspace</button></section>
+            </div>
+            <section id="team-activity-panel" class="panel" hidden><h2>Team activity</h2><div id="team-activity" class="entries"></div></section>
+          </div>
+          <div id="view-activity" hidden>
+            <div class="posture-grid">
+              <section class="panel"><div class="section-title"><h2>Service health</h2><button id="refresh-operations" class="quiet">Refresh</button></div><div id="service-health" class="entries"></div><p class="muted">Liveness is a process heartbeat, not proof of scanner coverage.</p></section>
+              <section class="panel"><h2>Assessment queue</h2><div id="queue-health" class="entries"></div><p class="muted">Only repositories you can currently access are included.</p></section>
+            </div>
+            <section class="panel"><div class="section-title"><div><h2>Workspace audit</h2><p class="muted">Recent repository enrollment events</p></div></div><div id="audit" class="entries"></div></section>
+          </div>
+        </section>
+      </main>
+      <footer><span>ChainGuard</span><span>Source security &amp; signed evidence</span></footer>
+    </div>
+  </div>
+  <dialog id="quick-dialog" class="command-dialog" aria-label="Search workspace">
+    <div class="command-head"><label for="quick-search">Search workspace</label><button id="quick-close" class="quiet" type="button">Close</button></div>
+    <input id="quick-search" type="search" autocomplete="off" placeholder="Find a repository, assessment or page">
+    <div id="quick-results" class="command-results" aria-live="polite"></div>
+    <p class="command-hint">Search is limited to your current workspace and loaded assessments.</p>
+  </dialog>
+</body>
+</html>

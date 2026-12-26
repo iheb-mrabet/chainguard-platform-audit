@@ -1,0 +1,10 @@
+.git
+.cg-data
+.venv
+**/__pycache__
+*.zip
+*.pem
+.env
+tests
+docs
+examples

@@ -1,0 +1,35 @@
+# Single-node local baseline, not a production deployment.
+services:
+  api:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      CG_ADMIN_TOKEN: ${CG_ADMIN_TOKEN:?set a random token with at least 32 characters}
+      CG_DATA_DIR: /data
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+  worker:
+    build: .
+    command: ["python", "-m", "chainguard.worker"]
+    environment:
+      CG_DATA_DIR: /data
+    volumes: ["data:/data"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    network_mode: none
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+volumes:
+  data:

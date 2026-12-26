@@ -1,0 +1,357 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install pinned dependencies
+        run: python3 -m pip install -r requirements.txt
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Cloud workspace controller tests
+        run: node tests/cloud_ui.cjs
+      - name: Responsive cloud workspace browser tests
+        run: |
+          python3 -m pip install playwright==1.62.0
+          if command -v google-chrome >/dev/null 2>&1; then
+            export CG_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          else
+            python3 -m playwright install --with-deps chromium
+          fi
+          CG_RESPONSIVE_SCREENSHOTS=ui-screenshots python3 tests/cloud_responsive.py
+      - name: Save synthetic UI screenshots
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: console-visual-regression
+          path: ui-screenshots/
+          retention-days: 7
+      - name: CLI smoke test
+        run: |
+          python3 -m chainguard detect tests/data/source-manifests
+          python3 -m chainguard evaluate --environment production \
+            --semgrep tests/data/reports/semgrep-clean.json \
+            --trivy tests/data/reports/trivy-clean.json \
+            --gitleaks tests/data/reports/gitleaks-clean.json
+      - name: Live API and worker smoke test
+        run: python3 scripts/smoke.py
+  cloud-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: cg_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d cg_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install -r requirements-cloud.txt
+      - name: Verify live PostgreSQL tenant isolation and OAuth boundary
+        env:
+          CG_TEST_POSTGRES_DSN: postgresql://postgres:test-only@127.0.0.1:5432/cg_test
+        run: python3 -m unittest tests.test_cloud tests.test_cloud_pipeline tests.test_cloud_dev tests.test_google_oidc tests.test_cloud_remediation tests.test_cloud_postgres -v
+  source-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    permissions:
+      contents: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Require trusted ChainGuard assessment for exact source commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CG_REPOSITORY: ${{ github.repository }}
+          CG_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          CG_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CG_EXPECTED_ACTOR: 'example-approval-app[bot]'
+          CG_EXPECTED_ACTOR_ID: '0'
+        run: python3 scripts/verify_status.py
+  package-source:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, source-gate, cloud-isolation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Package assessed source candidate
+        run: |
+          git archive --format=zip --prefix=chainguard/ "$GITHUB_SHA" > source-candidate.zip
+          sha256sum source-candidate.zip > source-candidate.sha256
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: source-candidate-${{ github.sha }}
+          path: |
+            source-candidate.zip
+            source-candidate.sha256
+          if-no-files-found: error
+          retention-days: 7
+  image-gate:
+    outputs:
+      assessment-sha256: ${{ steps.candidate-hash.outputs.sha256 }}
+      artifact-sha256: ${{ steps.candidate-upload.outputs.artifact-digest }}
+    needs: [test, source-gate, cloud-isolation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      statuses: read
+    env:
+      CG_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build exact source and scan actual image archive
+        run: bash scripts/build_image_candidate.sh
+      - name: Enforce image policy and bind evidence
+        if: success() || failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/cg-image-evidence"
+          python3 scripts/image_gate.py "$RUNNER_TEMP/cg-image-evidence" \
+            --repository "$GITHUB_REPOSITORY" --commit "$CG_EXPECTED_SHA" --run-id "$GITHUB_RUN_ID"
+      - name: Preserve image assessment evidence, including denials
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: image-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cg-image-evidence/build.json
+            ${{ runner.temp }}/cg-image-evidence/db-metadata.json
+            ${{ runner.temp }}/cg-image-evidence/trivy.json
+            ${{ runner.temp }}/cg-image-evidence/sbom.cdx.json
+            ${{ runner.temp }}/cg-image-evidence/image-assessment.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Recheck trusted source status before candidate publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CG_REPOSITORY: ${{ github.repository }}
+          CG_HEAD_REPOSITORY: ${{ github.repository }}
+          CG_EXPECTED_ACTOR: 'example-approval-app[bot]'
+          CG_EXPECTED_ACTOR_ID: '0'
+        run: python3 scripts/verify_status.py
+      - name: Verify unchanged candidate evidence before publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          python3 scripts/image_gate.py "$RUNNER_TEMP/cg-image-evidence" \
+            --repository "$GITHUB_REPOSITORY" --commit "$CG_EXPECTED_SHA" --run-id "$GITHUB_RUN_ID" --verify
+      - name: Record verified assessment digest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        id: candidate-hash
+        run: echo "sha256=$(sha256sum "$RUNNER_TEMP/cg-image-evidence/image-assessment.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Publish passing image candidate (not deployment authorization)
+        id: candidate-upload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: image-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-image-evidence/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+  cloud-image-gate:
+    needs: [test, source-gate, cloud-isolation]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CG_EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CG_IMAGE_VARIANT: cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build and scan exact cloud image
+        run: bash scripts/build_image_candidate.sh
+      - name: Enforce cloud image policy and dependency inventory
+        if: success() || failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/cg-image-evidence"
+          python3 scripts/image_gate.py "$RUNNER_TEMP/cg-image-evidence" --variant cloud \
+            --repository "$GITHUB_REPOSITORY" --commit "$CG_EXPECTED_SHA" --run-id "$GITHUB_RUN_ID"
+      - name: Preserve cloud image evidence
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: cloud-image-evidence-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cg-image-evidence/build.json
+            ${{ runner.temp }}/cg-image-evidence/db-metadata.json
+            ${{ runner.temp }}/cg-image-evidence/trivy.json
+            ${{ runner.temp }}/cg-image-evidence/sbom.cdx.json
+            ${{ runner.temp }}/cg-image-evidence/image-assessment.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain verified cloud candidate (not authorized for production)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: cloud-image-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-image-evidence/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+  admission-test:
+    needs: [image-gate, cloud-image-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - run: python3 -m pip install -r requirements.txt
+      - name: Create isolated Kubernetes cluster
+        run: bash scripts/install_kind.sh
+      - name: Enforce actual API-server admission allow and deny cases
+        run: python3 -m scripts.kubernetes_smoke --policy-only
+      - name: Remove isolated cluster
+        if: always()
+        run: |
+          if [ -x "$RUNNER_TEMP/cg-tools/kind" ]; then "$RUNNER_TEMP/cg-tools/kind" delete cluster --name cg-staging; fi
+  registry-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [image-gate, admission-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+      packages: write
+    outputs:
+      record-sha256: ${{ steps.registry.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-candidate
+      - name: Recheck trusted source status before private registry publication
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CG_REPOSITORY: ${{ github.repository }}
+          CG_HEAD_REPOSITORY: ${{ github.repository }}
+          CG_EXPECTED_SHA: ${{ github.sha }}
+          CG_EXPECTED_ACTOR: 'example-approval-app[bot]'
+          CG_EXPECTED_ACTOR_ID: '0'
+        run: python3 scripts/verify_status.py
+      - name: Publish and verify exact assessed OCI manifest in private GHCR
+        id: registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          ASSESSMENT_SHA: ${{ needs.image-gate.outputs.assessment-sha256 }}
+          ARTIFACT_SHA: ${{ needs.image-gate.outputs.artifact-sha256 }}
+        run: |
+          python3 -m scripts.registry_gate "$RUNNER_TEMP/cg-candidate" "$RUNNER_TEMP/cg-release" \
+            --assessment-sha256 "$ASSESSMENT_SHA" --artifact-sha256 "$ARTIFACT_SHA"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/cg-release/registry-release.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: registry-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-release/
+          if-no-files-found: error
+          retention-days: 7
+  staging-validation:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [registry-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    env:
+      RECORD_SHA: ${{ needs.registry-publish.outputs.record-sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: registry-candidate-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-release
+      - run: python3 -m pip install -r requirements.txt
+      - name: Sign ephemeral CI-staging authorization and render immutable deployment
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/cg-staging-keys" "$RUNNER_TEMP/cg-staging-bundle"
+          keys="$RUNNER_TEMP/cg-staging-keys"
+          bundle="$RUNNER_TEMP/cg-staging-bundle"
+          record="$RUNNER_TEMP/cg-release"
+          python3 -m scripts.kubernetes_gate keygen "$keys/private.pem" "$bundle/public.pem"
+          python3 -m scripts.kubernetes_gate authorize "$record" --record-sha256 "$RECORD_SHA" \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --target ci-staging \
+            --key "$keys/private.pem" --authorization "$bundle/authorization.json"
+          python3 -m scripts.kubernetes_gate render "$record" --record-sha256 "$RECORD_SHA" \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --target ci-staging \
+            --key "$bundle/public.pem" --authorization "$bundle/authorization.json" --output "$bundle"
+          rm -f "$keys/private.pem"
+          cp "$record/"*.json "$bundle/"
+      - name: Create isolated Kubernetes cluster
+        run: bash scripts/install_kind.sh
+      - name: Provision temporary staging-only secrets
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/cg-staging-keys"
+          mkdir -p "$dir/docker"
+          export DOCKER_CONFIG="$dir/docker"
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          kubectl --context kind-cg-staging apply -f "$RUNNER_TEMP/cg-staging-bundle/namespace.json"
+          kubectl --context kind-cg-staging -n chainguard-staging create secret generic chainguard-registry \
+            --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson="$DOCKER_CONFIG/config.json"
+          python3 -c 'import secrets; print(secrets.token_urlsafe(36), end="")' > "$dir/admin"
+          kubectl --context kind-cg-staging -n chainguard-staging create secret generic chainguard-admin --from-file=token="$dir/admin"
+          rm -rf "$DOCKER_CONFIG"
+      - name: Deploy exact private digest and verify actual admission and application health
+        run: |
+          ref="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["registry_ref"])' "$RUNNER_TEMP/cg-release/registry-release.json")"
+          python3 -m scripts.kubernetes_smoke --bundle "$RUNNER_TEMP/cg-staging-bundle" \
+            --ref "$ref" --token-file "$RUNNER_TEMP/cg-staging-keys/admin"
+      - name: Preserve verified declarative staging bundle (no private credentials)
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: staging-bundle-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cg-staging-bundle/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove isolated cluster and temporary credentials
+        if: always()
+        run: |
+          if [ -x "$RUNNER_TEMP/cg-tools/kind" ]; then "$RUNNER_TEMP/cg-tools/kind" delete cluster --name cg-staging; fi
+          rm -rf "$RUNNER_TEMP/cg-staging-keys"

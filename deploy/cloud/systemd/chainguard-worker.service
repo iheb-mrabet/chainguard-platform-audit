@@ -1,0 +1,41 @@
+[Unit]
+Description=ChainGuard Source assessment worker
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=chainguard-worker
+Group=chainguard-worker
+WorkingDirectory=/opt/chainguard
+EnvironmentFile=/etc/chainguard/worker.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/chainguard/.venv/bin/python -m chainguard.cloud.worker
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+StateDirectory=chainguard-worker
+Environment=HOME=/var/lib/chainguard-worker
+ReadWritePaths=/var/lib/chainguard-worker
+TasksMax=256
+MemoryMax=1G
+# Shared with the worker-host container daemon for read-only bind mounts.
+Environment=TMPDIR=/var/lib/chainguard-worker
+
+[Install]
+WantedBy=multi-user.target

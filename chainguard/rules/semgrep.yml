@@ -1,0 +1,27 @@
+rules:
+  - id: cg-python-eval
+    languages: [python]
+    message: Review dynamic code execution.
+    severity: ERROR
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: cg-javascript-eval
+    languages: [javascript, typescript]
+    message: Review dynamic code execution.
+    severity: ERROR
+    pattern: eval(...)
+  - id: cg-c-family-unsafe-buffer
+    languages: [c, cpp]
+    message: Review unbounded buffer operations.
+    severity: ERROR
+    pattern-either:
+      - pattern: gets(...)
+      - pattern: strcpy(...)
+      - pattern: strcat(...)
+      - pattern: sprintf(...)
+  - id: cg-java-runtime-exec
+    languages: [java]
+    message: Review command execution; avoid invoking a shell on untrusted input.
+    severity: ERROR
+    pattern: Runtime.getRuntime().exec(...)

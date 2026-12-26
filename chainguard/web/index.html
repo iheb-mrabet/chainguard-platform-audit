@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChainGuard | Security workspace</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script defer src="/assets/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="logo">CG</div><div>ChainGuard<span>Security workspace</span></div></div>
+    <div class="nav-label">WORKSPACE</div>
+    <button class="nav active" data-view="overview"><span>◫</span> Overview</button>
+    <button class="nav" data-view="repositories"><span>▣</span> Repositories</button>
+    <button class="nav" data-view="scans"><span>⌘</span> Scan history</button>
+    <button class="nav" data-view="policy"><span>◇</span> Release policy</button>
+    <button class="nav" data-view="integration"><span>↔</span> Integrations</button>
+    <div class="sidebar-bottom"><span class="dot"></span> Local workspace <small>v0.7.0 · single tenant</small></div>
+  </aside>
+  <main>
+    <header class="top"><div class="crumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="top-actions"><span class="status" id="connection"><i></i> Disconnected</span><button class="outline" id="logout" hidden>Lock</button></div></header>
+    <div id="locked" class="lock-screen">
+      <div class="lock-card"><div class="logo big">CG</div><h1>Unlock your workspace</h1><p>Enter the access token stored in your local ChainGuard configuration.</p>
+        <form id="login"><label for="token">Access token</label><input id="token" type="password" autocomplete="off" placeholder="Enter access token" required><button class="primary" type="submit">Unlock workspace</button></form>
+        <p id="login-error" class="error" role="alert"></p>
+      </div>
+    </div>
+    <div id="workspace" hidden>
+      <section id="overview" class="view">
+        <div class="page-head"><div><h1>Security overview</h1><p>Review source scans and policy decisions across your projects.</p></div><button class="primary launch">+ New scan</button></div>
+        <div class="notice"><div class="notice-icon">i</div><div><b>Local assessment workspace</b><p>Baseline rules run against the submitted source. Deployment authorization is not enabled.</p></div></div>
+        <div class="metrics">
+          <div class="panel metric"><div>Total scans <span>◫</span></div><strong id="total">0</strong><small>Recent 100 jobs</small></div>
+          <div class="panel metric"><div>Passed policy <span class="green">✓</span></div><strong id="allowed">0</strong><small>Completed assessments</small></div>
+          <div class="panel metric"><div>Blocked <span class="red">!</span></div><strong id="denied">0</strong><small>Risk or incomplete evidence</small></div>
+          <div class="panel metric"><div>In progress <span class="cyan">↻</span></div><strong id="pending">0</strong><small>Queued and running</small></div>
+        </div>
+        <div class="split">
+          <div class="panel posture"><div class="panel-title"><h2>Policy outcomes</h2><span>Recent scans</span></div><div class="chartbody"><div id="donut" class="donut"><div><strong id="rate">—</strong><small>Pass rate</small></div></div><div class="legend"><div><i class="swatch pass"></i>Passed <b id="legend-pass">0</b></div><div><i class="swatch fail"></i>Blocked <b id="legend-fail">0</b></div><div><i class="swatch wait"></i>In progress <b id="legend-wait">0</b></div></div></div></div>
+          <div class="panel quick"><div class="panel-title"><h2>Source assessment</h2></div><p>Submit an immutable source snapshot for policy evaluation, or configure a GitHub App to assess approved repositories automatically.</p><div class="action-row"><div><b>Repository ZIP</b><small>Baseline or integrated OCI scanning</small></div><button class="outline launch">New scan</button></div><div class="action-row"><div><b>GitHub App</b><small>Allowlisted repositories and commit status</small></div><button data-go="repositories" class="outline">Repositories</button></div></div>
+        </div>
+        <div class="panel"><div class="panel-title"><h2>Recent scans</h2><button class="link-button" data-go="scans">View all →</button></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Environment</th><th>Findings</th><th>Decision</th><th>Created</th></tr></thead><tbody id="recent"></tbody></table></div></div>
+      </section>
+      <section id="repositories" class="view" hidden>
+        <div class="page-head"><div><h1>Repositories</h1><p>Verified GitHub branch heads and their latest source assessments.</p></div><button class="outline" id="repo-refresh">Refresh</button></div>
+        <div class="notice"><div class="notice-icon">i</div><div><b>Approved GitHub repositories only</b><p>The server discovers branches with the GitHub App. Rescans use the exact observed commit and the production integrated policy.</p></div></div>
+        <div id="repository-list" aria-live="polite"></div>
+      </section>
+      <section id="scans" class="view" hidden><div class="page-head"><div><h1>Scan history</h1><p>Inspect source integrity, scan coverage and policy decisions.</p></div><button class="primary launch">+ New scan</button></div><div class="panel"><div class="panel-title"><h2>All scans</h2><select id="filter" aria-label="Filter scan outcomes"><option value="all">All decisions</option><option value="ALLOW">Passed</option><option value="DENY">Blocked</option><option value="pending">In progress</option></select></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Profile</th><th>Environment</th><th>Findings</th><th>Decision</th><th>Created</th></tr></thead><tbody id="history"></tbody></table></div></div></section>
+      <section id="policy" class="view" hidden><div class="page-head"><div><h1>Release policy</h1><p>Version 0.2.0 · deterministic evaluation</p></div></div><div class="panel"><div class="panel-title"><h2>Decision rules</h2><span class="pill neutral">Fixed policy</span></div><div class="table-wrap"><table><thead><tr><th>Signal</th><th>Development</th><th>Production</th></tr></thead><tbody><tr><td>Secret, critical or unknown severity</td><td><span class="pill deny">DENY</span></td><td><span class="pill deny">DENY</span></td></tr><tr><td>Missing or failed scanner</td><td><span class="pill deny">DENY</span></td><td><span class="pill deny">DENY</span></td></tr><tr><td>High severity</td><td><span class="pill allow">ALLOW</span></td><td><span class="pill deny">DENY</span></td></tr><tr><td>Medium, low or information only</td><td><span class="pill allow">ALLOW</span></td><td><span class="pill allow">ALLOW</span></td></tr></tbody></table></div></div><div class="panel spaced"><h2>Scan profiles</h2><p><b>Baseline:</b> Python AST, JavaScript/C/C++ pattern checks, secret patterns and selected configuration rules. Dependency manifests are inventoried, not checked against a vulnerability database.</p><p><b>Integrated:</b> Baseline plus configured Semgrep, Gitleaks and Trivy containers. Scanner failures block the assessment. Source assessments never authorize deployment. Project CI verifies image and staging evidence separately.</p></div></section>
+      <section id="integration" class="view" hidden><div class="page-head"><div><h1>Integrations</h1><p>Connect approved repositories and scanner infrastructure.</p></div></div><div class="integration-grid"><div class="panel integration"><div class="integration-symbol">GH</div><h2>GitHub App</h2><span id="gh-state" class="pill neutral">Not configured</span><p>Outbound branch polling or signed push webhooks, explicit repository allowlist, exact commit archive retrieval and status reporting. Configure application credentials on the server.</p><small>Open Repositories to inspect live discovery and source assessment status.</small></div><div class="panel integration"><div class="integration-symbol">OCI</div><h2>Scanner workers</h2><span class="pill neutral">Operator configured</span><p>Semgrep, Gitleaks and Trivy execute without network access using digest-pinned images and platform rules.</p><small>Docker and an offline vulnerability database are required.</small></div><div class="panel integration"><div class="integration-symbol">K8</div><h2>GitOps admission</h2><span class="pill allow">CI staging validated</span><p>The project CI verifies private registry image identity, digest-only Kubernetes admission and an isolated staging deployment. Production authorization is not enabled.</p></div></div></section>
+      <p class="footer">ChainGuard · Source security and signed evidence</p>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </main>
+</div>
+<dialog id="new-scan"><form id="scan-form"><div class="dialog-head"><div><h2>New source scan</h2><p>Upload an isolated ZIP snapshot, up to 10 MB.</p></div><button class="icon-btn" type="button" data-close="new-scan" aria-label="Close">×</button></div><label for="project">Project name</label><input id="project" placeholder="team / service" required maxlength="80"><div class="form-grid"><div><label for="environment">Environment</label><select id="environment"><option value="production">Production</option><option value="development">Development</option></select></div><div><label for="profile">Scan profile</label><select id="profile"><option value="integrated">Integrated (OCI)</option><option value="baseline">Baseline</option></select></div></div><label for="source">Repository ZIP</label><input id="source" type="file" accept=".zip,application/zip" required><p class="muted small">Only source files are analyzed. Repository code is not executed. Source snapshots are removed from the queue after processing.</p><div class="dialog-actions"><button type="button" class="outline" data-close="new-scan">Cancel</button><button type="submit" class="primary">Queue scan</button></div></form></dialog>
+<dialog id="detail"><div class="dialog-head"><div><h2 id="detail-title">Scan details</h2><p id="detail-sub"></p></div><button class="icon-btn" data-close="detail" aria-label="Close">×</button></div><div id="detail-content"></div></dialog>
+</body></html>
